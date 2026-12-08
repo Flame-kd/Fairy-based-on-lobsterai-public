@@ -67,3 +67,20 @@ logs/
 
 # Local build, verification, and acceptance evidence
 /artifacts/
+
+# ── 本地开发调试产物（Fairy 改造期间新增）─────────────────
+# 调试日志
+_*.log
+_*.err
+# 数据快照备份
+_data-backup-*/
+# 图标制作中间产物
+_eye-icon*.png
+_eye-icon*.svg
+_eye-icon*.ico
+# 启动脚本
+/1-*.bat
+/2-*.bat
+/LobsterAI-Dev.bat
+# 改造过程中的临时备份
+*.bak

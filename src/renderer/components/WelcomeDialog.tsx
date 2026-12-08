@@ -76,7 +76,7 @@ const WelcomeDialog: React.FC<WelcomeDialogProps> = ({
           </div>
           <img
             src="logo.png"
-            alt="LobsterAI"
+            alt="Fairy"
             width={72}
             height={72}
             className="relative rounded-2xl select-none"
@@ -92,7 +92,7 @@ const WelcomeDialog: React.FC<WelcomeDialogProps> = ({
         <div className="flex min-h-[140px] w-full flex-col items-center">
           {loginPending ? (
             <>
-              {/* waiting for the browser login to complete — the gate stays until auth lands */}
+              {/* waiting for the browser login to complete 鈥?the gate stays until auth lands */}
               <div className="flex h-11 items-center gap-2.5 text-sm text-secondary">
                 <div
                   className="h-4 w-4 rounded-full border-2 border-border border-t-foreground animate-spin"
@@ -122,7 +122,7 @@ const WelcomeDialog: React.FC<WelcomeDialogProps> = ({
                 {i18nService.t('welcomeLogin')}
               </button>
 
-              {/* secondary: custom model — quiet ghost style */}
+              {/* secondary: custom model 鈥?quiet ghost style */}
               <button
                 onClick={onCustomModel}
                 className="mt-3 w-full h-11 rounded-xl text-sm font-medium text-secondary border border-border bg-transparent hover:text-foreground hover:bg-surface-raised transition-colors outline-none"

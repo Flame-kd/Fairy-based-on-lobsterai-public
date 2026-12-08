@@ -14,6 +14,7 @@ import { mocha } from './mocha';
 import { sunset } from './sunset';
 import { nord } from './nord';
 import { cyber } from './cyber';
+import { fairy } from './fairy';
 
 /** All built-in themes. First entry is the default. */
 export const allThemes: ThemeDefinition[] = [
@@ -31,6 +32,7 @@ export const allThemes: ThemeDefinition[] = [
   sunset,
   nord,
   cyber,
+  fairy,
 ];
 
 /** Quick lookup by theme ID */

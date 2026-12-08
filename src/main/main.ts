@@ -280,7 +280,7 @@ import { type ShellGetBrowserAppsInput, ShellIpc, ShellOpenFailureReason } from 
 import { CoreSkillId } from '../shared/skills/constants';
 import { isUrlOnDomain } from '../shared/url/hostname';
 import { AgentManager } from './agentManager';
-import { APP_NAME, APP_USER_MODEL_ID, DB_FILENAME } from './appConstants';
+import { APP_NAME, APP_DISPLAY_NAME, APP_USER_MODEL_ID, DB_FILENAME } from './appConstants';
 import {
   createLocalFileProtocolResponse,
   getLocalFileProtocolPath,
@@ -4338,13 +4338,10 @@ function normalizeSelectedTextSnippetsForIpc(value: unknown): CoworkSelectedText
 }
 
 // 获取正确的预加载脚本路径
-const PRELOAD_PATH = app.isPackaged
-  ? path.join(__dirname, 'preload.js')
-  : path.join(__dirname, '../dist-electron/preload.js');
+// 开发态下 tsc 会把 main.ts 编译到 dist-electron/main/，preload 同目录，故用 __dirname 直取。
+const PRELOAD_PATH = path.join(__dirname, 'preload.js');
 
-const BROWSER_ANNOTATION_PRELOAD_PATH = app.isPackaged
-  ? path.join(__dirname, 'browserAnnotationPreload.js')
-  : path.join(__dirname, '../dist-electron/browserAnnotationPreload.js');
+const BROWSER_ANNOTATION_PRELOAD_PATH = path.join(__dirname, 'browserAnnotationPreload.js');
 
 // 获取应用图标路径（Windows 使用 .ico，其他平台使用 .png）
 const getAppIconPath = (): string | undefined => {
@@ -15837,7 +15834,7 @@ if (!gotTheLock) {
       ...initialWindowBounds,
       minWidth: MIN_APP_WINDOW_WIDTH,
       minHeight: MIN_APP_WINDOW_HEIGHT,
-      title: APP_NAME,
+      title: APP_DISPLAY_NAME,
       icon: getAppIconPath(),
       ...(isMac
         ? {

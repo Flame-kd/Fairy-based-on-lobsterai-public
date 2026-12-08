@@ -96,6 +96,8 @@ import {
 } from './artifactPanelChrome';
 import { CoworkUiEvent } from './constants';
 import CoworkPromptInput, { type CoworkPromptInputRef } from './CoworkPromptInput';
+import FairyEye from '../common/FairyEye';
+import '../common/fairyEye.css';
 import CoworkSessionDetail from './CoworkSessionDetail';
 import {
   buildCoworkStartPlan,
@@ -1239,6 +1241,12 @@ const CoworkView: React.FC<CoworkViewProps> = ({
                     </button>
                   )}
                   <div className={COWORK_DETAIL_CONTENT_CLASS}>
+                    {/* Fairy Ⅲ 眼睛徽标：贴输入框左缘外侧 */}
+                    <FairyEye
+                      mood={isStreaming ? 'working' : 'idle'}
+                      size={56}
+                      className="fairy-eye-dock"
+                    />
                     <CoworkPromptInput
                       ref={promptInputRef}
                       onSubmit={handleStartSession}

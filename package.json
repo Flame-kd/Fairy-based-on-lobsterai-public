@@ -29,7 +29,7 @@
       }
     }
   },
-  "main": "dist-electron/main.js",
+  "main": "dist-electron/main/main.js",
   "engines": {
     "node": ">=24.15.0 <25",
     "npm": ">=11.17.0 <12"
@@ -94,7 +94,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.27.1",
-    "better-sqlite3": "^13.0.3",
+    "better-sqlite3": "13.0.3",
     "bufferutil": "^4.1.0",
     "cheerio": "^1.2.0",
     "koffi": "^3.3.2",
