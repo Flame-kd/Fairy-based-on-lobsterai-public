@@ -19,19 +19,24 @@
  */
 
 /* ── 光源位置 ───────────────────────────────────────
-   焦点不硬写坐标，而是读 --fairy-eye-x / --fairy-eye-y。
-   这组变量定义在 CoworkView 根节点（[data-fairy-view]）上，
-   背景与眼睛是它的两个子节点，因此读到的是同一个值 ——
-   眼睛移到哪，光源就在哪，不存在两套动画对不齐的问题。
+   焦点不硬写坐标，而是由「基准位置 + 拖拽偏移」两部分组成：
+     --fairy-eye-x / -y        眼睛的基准位置（随视图切换变化）
+     --fairy-eye-drag-x / -y   用户拖拽产生的增量
 
-   变量不可动画，所以位置本身是瞬间切换的；
-   但眼睛那边会平滑滑过去，背景的光晕范围与强度也有过渡，
-   视觉上仍是连贯的（详见下方 transition 说明）。 */
+   两者都定义在 CoworkView 根节点上（基准由 [data-fairy-view] 给，
+   拖拽由组件的内联 style 给），背景和眼睛都是它的子节点，
+   继承的是同一组值 —— 所以眼睛拖到哪，光源就跟到哪。
+
+   注意 calc 里水平方向的单位组合：
+   基准可能是 vw 或 px，拖拽偏移是 px，两者相加是合法的；
+   用 calc 包起来才能让 radial-gradient 的 at 位置接受表达式。 */
 .fairy-backdrop-core {
   position: absolute;
   inset: 0;
   background: radial-gradient(
-    ellipse 52% 46% at var(--fairy-eye-x, 50vw) var(--fairy-eye-y, 44%),
+    ellipse 52% 46%
+      at calc(var(--fairy-eye-x, 50vw) + var(--fairy-eye-drag-x, 0px))
+        calc(var(--fairy-eye-y, 44%) + var(--fairy-eye-drag-y, 0px)),
     rgba(87, 232, 255, 0.18) 0%,
     rgba(72, 150, 245, 0.13) 26%,
     rgba(49, 69, 214, 0.1) 46%,
@@ -43,12 +48,14 @@
 
 /* ── 次级扩散 ───────────────────────────────────────
    范围更大的深蓝过渡，负责把中心光源和外围底色接上，
-   避免出现生硬的色带边界。 */
+   避免出现生硬的色带边界。焦点算法与主光源一致。 */
 .fairy-backdrop-halo {
   position: absolute;
   inset: 0;
   background: radial-gradient(
-    ellipse 88% 78% at var(--fairy-eye-x, 50vw) var(--fairy-eye-y, 44%),
+    ellipse 88% 78%
+      at calc(var(--fairy-eye-x, 50vw) + var(--fairy-eye-drag-x, 0px))
+        calc(var(--fairy-eye-y, 44%) + var(--fairy-eye-drag-y, 0px)),
     rgba(49, 69, 214, 0.16) 0%,
     rgba(35, 51, 160, 0.12) 38%,
     rgba(20, 32, 90, 0.08) 62%,
@@ -62,7 +69,9 @@
    docked：范围小、暗一档，配 76px 的小眼，不抢阅读注意力 */
 [data-fairy-backdrop-variant='docked'] .fairy-backdrop-core {
   background: radial-gradient(
-    ellipse 34% 30% at var(--fairy-eye-x, 72px) var(--fairy-eye-y, 40%),
+    ellipse 34% 30%
+      at calc(var(--fairy-eye-x, 72px) + var(--fairy-eye-drag-x, 0px))
+        calc(var(--fairy-eye-y, 40%) + var(--fairy-eye-drag-y, 0px)),
     rgba(87, 232, 255, 0.13) 0%,
     rgba(72, 150, 245, 0.09) 28%,
     rgba(49, 69, 214, 0.07) 50%,
@@ -74,7 +83,9 @@
 
 [data-fairy-backdrop-variant='docked'] .fairy-backdrop-halo {
   background: radial-gradient(
-    ellipse 64% 56% at var(--fairy-eye-x, 72px) var(--fairy-eye-y, 40%),
+    ellipse 64% 56%
+      at calc(var(--fairy-eye-x, 72px) + var(--fairy-eye-drag-x, 0px))
+        calc(var(--fairy-eye-y, 40%) + var(--fairy-eye-drag-y, 0px)),
     rgba(49, 69, 214, 0.11) 0%,
     rgba(35, 51, 160, 0.08) 40%,
     rgba(20, 32, 90, 0.05) 66%,

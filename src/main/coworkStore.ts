@@ -126,8 +126,21 @@ const serializeMessageMetadata = (metadata: CoworkMessageMetadata | null | undef
   metadata ? JSON.stringify(compactMessageMetadataMedia(metadata)) : null;
 
 // Default working directory for new users
+// 默认工作区放在 E:\Fairy_data\project，与源码目录 E:\Fairy_lobsterai 分开，
+// 这样代码和用户数据互不干扰，清理或搬迁其中一边时不会误伤另一边。
+// 只影响之后新建的会话与 Agent；已有记录里的 cwd 保持不变。
 const getDefaultWorkingDirectory = (): string => {
-  return path.join(os.homedir(), 'lobsterai', 'project');
+  const preferred = path.join('E:', 'Fairy_data', 'project');
+  // 目录不存在时自动创建；万一创建失败（盘符缺失、权限不足），
+  // 退回原来的用户目录，保证应用仍能正常启动
+  try {
+    if (!fs.existsSync(preferred)) {
+      fs.mkdirSync(preferred, { recursive: true });
+    }
+    return preferred;
+  } catch {
+    return path.join(os.homedir(), 'lobsterai', 'project');
+  }
 };
 
 const TASK_WORKSPACE_CONTAINER_DIR = '.lobsterai-tasks';

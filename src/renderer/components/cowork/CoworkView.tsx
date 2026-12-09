@@ -64,7 +64,7 @@ import {
   type SubagentSessionSummary,
 } from '../../types/cowork';
 import type { MediaAttachmentRef } from '../../types/mediaGeneration';
-import { isDefaultAgentId, usesManagedPresetAvatar } from '../../utils/agentDisplay';
+import { isDefaultAgentId } from '../../utils/agentDisplay';
 import { applyOptimisticGoalCommand } from '../../utils/goalCommand';
 import AgentSettingsPanel from '../agent/AgentSettingsPanel';
 import { ArtifactNewTabContent, ArtifactPanel } from '../artifacts';
@@ -84,7 +84,6 @@ import {
   useStartupCreditCampaignEntry,
 } from '../startupCreditCampaignBridge';
 import { MAC_TRAFFIC_LIGHT_INSET_CLASS } from '../window/windowZoom';
-import AgentHomeHero from './AgentHomeHero';
 import {
   ARTIFACT_PANEL_RESIZE_HANDLE_WIDTH,
   ArtifactPanelErrorBoundary,
@@ -226,7 +225,6 @@ const CoworkView: React.FC<CoworkViewProps> = ({
   // guides the user to plan models instead of pushing them into custom-model settings.
   const [modelAccessPrompt, setModelAccessPrompt] = useState<ModelAccessPromptKind | null>(null);
   const [settingsAgentId, setSettingsAgentId] = useState<string | null>(null);
-  const [agentHeroMetaRevision, setAgentHeroMetaRevision] = useState(0);
   // Track if we're starting/continuing a session to prevent duplicate submissions
   const isStartingRef = useRef(false);
   const isContinuingRef = useRef(false);
@@ -248,6 +246,20 @@ const CoworkView: React.FC<CoworkViewProps> = ({
   const [hasDraftText, setHasDraftText] = useState(false);
   // 容器引用：AI 输出结束时用来回读输入框真实内容
   const coworkRootRef = useRef<HTMLDivElement | null>(null);
+  /**
+   * 眼睛被拖拽后相对基准位置的偏移量。
+   *
+   * 为什么要提到这一层：背景与眼睛是兄弟节点，
+   * 眼睛节点上的内联变量背景读不到；写在这里，
+   * 背景通过继承拿到同一组值，光源才会跟着眼睛走。
+   */
+  const [eyeDragOffset, setEyeDragOffset] = useState({ x: 0, y: 0 });
+  // 稳定的回调引用，避免子组件 effect 因父级重渲染反复触发
+  const handleEyeDragChange = useCallback((offset: { x: number; y: number }) => {
+    setEyeDragOffset(prev =>
+      prev.x === offset.x && prev.y === offset.y ? prev : offset
+    );
+  }, []);
 
   /**
    * AI 输出结束后重新核对输入框是否为空。
@@ -1119,6 +1131,14 @@ const CoworkView: React.FC<CoworkViewProps> = ({
       /* 当前视图形态挂在这一层：背景和眼睛都读这个属性，
          于是两者的位置变量同源，光晕永远贴着眼睛走 */
       data-fairy-view={shouldPresentConversation ? 'docked' : 'hero'}
+      /* 拖拽偏移写到这一层：背景与眼睛都是它的子节点，
+         两者继承同一组变量，光源才能跟眼睛一起动 */
+      style={
+        {
+          '--fairy-eye-drag-x': `${eyeDragOffset.x}px`,
+          '--fairy-eye-drag-y': `${eyeDragOffset.y}px`,
+        } as React.CSSProperties
+      }
       className="relative flex-1 flex flex-col bg-background h-full overflow-hidden"
       onInput={e => {
         // 输入框有内容就把眼徽切到 working_mode，清空后回到 relaxed_mode
@@ -1169,6 +1189,7 @@ const CoworkView: React.FC<CoworkViewProps> = ({
       <FairyEyeDock
         docked={shouldPresentConversation}
         mood={isStreaming || hasDraftText ? 'working_mode' : 'relaxed_mode'}
+        onDragChange={handleEyeDragChange}
       />
 
       {currentSession ? (
@@ -1224,41 +1245,19 @@ const CoworkView: React.FC<CoworkViewProps> = ({
                       }
                     />
 
-                    {isAgentHome && currentAgent ? (
-                      <div className={`${COWORK_DETAIL_CONTENT_CLASS} flex flex-col items-center`}>
-                        <AgentHomeHero
-                          agent={currentAgent}
-                          effectiveWorkingDirectory={currentAgentWorkingDirectory}
-                          metaRevision={agentHeroMetaRevision}
-                          onOpenSettings={() => setSettingsAgentId(currentAgent.id)}
-                          onChangeIcon={async icon => {
-                            if (icon === currentAgent.icon && !usesManagedPresetAvatar(currentAgent)) {
-                              return;
-                            }
-                            const updated = await agentService.updateAgent(currentAgent.id, { icon });
-                            if (!updated) {
-                              window.dispatchEvent(new CustomEvent('app:showToast', { detail: i18nService.t('agentSaveFailed') }));
-                            }
-                          }}
-                          onUsePrompt={prompt => {
-                            promptInputRef.current?.setValue(prompt, 'template');
-                            promptInputRef.current?.focus();
-                          }}
-                        />
-                      </div>
-                    ) : (
-                      <>
-                        {/* 眼睛已提到根层级的 FairyEyeDock 统一管理，
-                            这里只保留一块与眼睛等高的占位，维持原有布局重心 */}
-                        <div
-                          data-skin-home-copy="true"
-                          className={`${COWORK_DETAIL_CONTENT_CLASS} flex flex-1 items-center justify-center`}
-                        >
-                          <div className="fairy-eye-hero-slot" aria-hidden="true" />
-                          <CreditsResetCampaignFloat />
-                        </div>
-                      </>
-                    )}
+                    {/* Agent 首页不再渲染 AgentHomeHero（头像、名字、齿轮、
+                        技能数、起始提示词卡片、快速设置卡片那一整套），
+                        统一只留与主 Agent 一致的空白占位，让眼睛独占画面。
+                        原来这里是 isAgentHome && currentAgent 的条件分支，
+                        改成恒走普通分支，两者视觉就完全对齐了。
+                        注意 isAgentHome 变量本身在下方间距里还有用，不要删。 */}
+                    <div
+                      data-skin-home-copy="true"
+                      className={`${COWORK_DETAIL_CONTENT_CLASS} flex flex-1 items-center justify-center`}
+                    >
+                      <div className="fairy-eye-hero-slot" aria-hidden="true" />
+                      <CreditsResetCampaignFloat />
+                    </div>
 
                     <div
                       aria-hidden="true"
@@ -1426,7 +1425,6 @@ const CoworkView: React.FC<CoworkViewProps> = ({
         agentId={settingsAgentId}
         onClose={() => {
           setSettingsAgentId(null);
-          setAgentHeroMetaRevision(v => v + 1);
         }}
       />
     </div>

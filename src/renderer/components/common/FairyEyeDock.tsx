@@ -37,6 +37,15 @@ interface FairyEyeDockProps {
   docked: boolean;
   /** 眼睛状态 */
   mood: FairyEyeMood;
+  /**
+   * 拖拽偏移变化回调。
+   *
+   * 为什么需要往上报：
+   * 背景层是眼睛的兄弟节点，读不到眼睛节点上的内联变量，
+   * 所以拖拽位移必须由父级持有并写到共同祖先上，
+   * 背景的光源才能跟着眼睛一起移动。
+   */
+  onDragChange?: (offset: { x: number; y: number }) => void;
 }
 
 /** 缩放/位移过渡总时长，与 fairyEyeDock.css 里的 620ms 保持一致 */
@@ -48,7 +57,11 @@ const DRAG_EDGE_MARGIN = 28;
 /** 拖拽期间加在 documentElement 上的类名，用于全局禁用选中 */
 const DRAG_BODY_CLASS = 'fairy-eye-dragging';
 
-const FairyEyeDock: React.FC<FairyEyeDockProps> = ({ docked, mood }) => {
+const FairyEyeDock: React.FC<FairyEyeDockProps> = ({
+  docked,
+  mood,
+  onDragChange,
+}) => {
   // 拖拽偏移量，相对自适应基准位置的增量
   const [drag, setDrag] = React.useState({ x: 0, y: 0 });
   // 缩放动画是否已结束；只有结束才允许拖拽
@@ -67,6 +80,11 @@ const FairyEyeDock: React.FC<FairyEyeDockProps> = ({ docked, mood }) => {
   React.useEffect(() => {
     dragOffsetRef.current = drag;
   }, [drag]);
+
+  // 把偏移同步给父级，背景光源据此跟随
+  React.useEffect(() => {
+    onDragChange?.(drag);
+  }, [drag, onDragChange]);
 
   React.useEffect(() => {
     if (!docked) {
@@ -163,12 +181,11 @@ const FairyEyeDock: React.FC<FairyEyeDockProps> = ({ docked, mood }) => {
       <div
         className="fairy-eye-dock-anchor"
         data-draggable={canDrag ? 'true' : undefined}
-        style={
-          {
-            '--fairy-eye-drag-x': `${drag.x}px`,
-            '--fairy-eye-drag-y': `${drag.y}px`,
-          } as React.CSSProperties
-        }
+        /* 这里不再写 --fairy-eye-drag-*：
+           拖拽偏移已由父级（CoworkView 根节点）统一持有并写入，
+           锚点作为子节点直接继承，和背景读到的是同一个值。
+           如果在本地再写一份，父级那份反而是多余的，
+           两边也容易再次不同步。 */
         onPointerDown={handlePointerDown}
       >
         {/* 固定按最大尺寸 240 渲染，靠外层 transform: scale() 缩到停靠尺寸。

@@ -17,6 +17,7 @@ import { t } from '../i18n';
 import { type CoworkModelOperationProof, type CoworkModelProjection, type CoworkRuntime, CoworkRuntimeDiagnosticEvent, type PermissionRequest } from '../libs/agentEngine/types';
 import { inLocalGoalCommand, isGoalCommandPrompt, preparingLocalGoalCommand } from '../libs/dsh/dshGoalPrompt';
 import { DSH_REMOTE_BINDING_VERSION } from '../libs/dsh/dshRemoteTurnEvidence';
+import { DSH_SESSION_ID_PREFIX } from '../../shared/dshEngine/hostConstants';
 import { type OwnershipOperationGate, ownershipOperationGate } from '../ownershipOperationGate';
 import { payloadHash, sameOwner } from './canonical';
 import { inputOperationKey, type InputPreparationService, type LocalPreparedInput, preparedThinkingLevel } from './inputPreparationService';
@@ -115,6 +116,42 @@ export class SessionCommandService {
     } catch {
       // The unchanged core run still blocks another turn. Retry only this observed write, never engine work.
       remoteDiagnosticLog('desktop.run.outcome_unknown', { localSessionId: sessionId, reason: 'EXECUTION_UNKNOWN' }, 'warn');
+    }
+  }
+
+  /**
+   * Settle a run from the runtime's plain completion event.
+   *
+   * DSH never emits `runTermination` for a normal turn: it only emits `complete`, whose
+   * second argument is the native session key rather than a gateway run id. observeRun()
+   * deliberately ignores unidentified DSH terminals (a late event may belong to an earlier
+   * turn), so relying on it alone left every successful DSH conversation stuck in a
+   * non-terminal state. The next message then failed with remoteSessionRecoveryRequired.
+   *
+   * The native session key identifies the turn, so it can be verified against the stored
+   * gateway binding before the run is settled. Anything unverifiable still falls through
+   * to observeRun, which keeps the conservative behaviour.
+   */
+  private completeRun(sessionId: string, dshSessionId?: string): void {
+    if (!dshSessionId) {
+      this.observeRun(sessionId, 'succeeded');
+      return;
+    }
+    try {
+      const run = this.store.remote.run(sessionId);
+      if (!run || terminal.has(run.status)) return;
+      const mapping = this.store.remote.get<{ runId: string; remoteRunId: string; sessionKey?: string; gatewayBootId?: string }>(`gatewayRun:${sessionId}`);
+      if (mapping?.remoteRunId !== run.runId || mapping.gatewayBootId !== DSH_REMOTE_BINDING_VERSION) {
+        this.observeRun(sessionId, 'succeeded');
+        return;
+      }
+      // Accept either the stored native key or the prefixed form the runtime reports.
+      if (mapping.sessionKey && mapping.sessionKey !== dshSessionId
+        && `${DSH_SESSION_ID_PREFIX}${mapping.sessionKey}` !== dshSessionId) return;
+      this.observeRun(sessionId, 'succeeded', undefined, mapping.runId);
+    } catch {
+      // Observation must never break runtime listeners.
+      this.observeRun(sessionId, 'succeeded');
     }
   }
 
@@ -467,7 +504,7 @@ export class SessionCommandService {
         }
       } catch { /* Observation must not affect runtime admission or persistence. */ }
     });
-    runtime.on('complete', id => this.observeRun(id, 'succeeded'));
+    runtime.on('complete', (id, dshSessionId) => this.completeRun(id, dshSessionId));
     runtime.on('error', (id, error) => this.observeRun(id, /disconnect|gateway|connection|socket/i.test(error) ? 'reconciling' : 'failed', t('remoteExecutionFailed')));
     // The legacy stop event means local cleanup, not proven gateway termination.
     runtime.on('sessionStopped', id => this.observeRun(id, 'reconciling'));

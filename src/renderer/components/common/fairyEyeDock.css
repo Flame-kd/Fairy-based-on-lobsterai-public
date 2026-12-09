@@ -85,16 +85,26 @@
 
    CSS 变量默认不可动画，所以位移仍由 transform 承担；
    变量只保证两处引用同一个值，落点必然一致。 */
+/* ── 眼睛位置变量（定义在共同父级）───────────────────
+   变量挂在 CoworkView 的根节点上（[data-fairy-view]），
+   背景层和眼睛层都是它的子节点，因此读到同一组值。
+
+   ⚠ 单位选择非常关键：两个方向都必须用「绝对单位」，
+   不能用百分比。
+   原因：同一个 44%，在眼睛那边的 translate 里是按「锚点自身高度」
+   解析的（锚点固定 240px，44% = 105.6px），
+   在背景的 radial-gradient at 里却是按「容器高度」解析的。
+   同一份变量被两种参照系解释，位置必然对不上 —— 这就是之前
+   光源偏到眼睛旁边的原因。
+   改用 vw / vh 后，两处解析出的都是视口尺寸的倍数，才真正同源。 */
 [data-fairy-view='hero'] {
-  /* 水平用 vw 而不是 %：translateX 里的百分比是相对元素自身宽度，
-     不是视口，用 % 会算错。背景的 radial-gradient at 位置接受 vw。 */
   --fairy-eye-x: 50vw;
-  --fairy-eye-y: 44%;
+  --fairy-eye-y: 44vh;
 }
 
 [data-fairy-view='docked'] {
   --fairy-eye-x: clamp(72px, 12vw, 200px);
-  --fairy-eye-y: 40%;
+  --fairy-eye-y: 40vh;
 }
 
 /* 窄窗口时输入框几乎占满宽度，左侧空间不足。
@@ -103,26 +113,31 @@
 @media (max-width: 900px) {
   [data-fairy-view='docked'] {
     --fairy-eye-x: 88px;
-    --fairy-eye-y: 22%;
+    --fairy-eye-y: 22vh;
   }
 }
 
 /* ── 锚点定位：两态共用同一套公式 ───────────────────
-   锚点基准在 left:50% / top:50%（视口中心），
-   目标位置由变量给出，所以位移量 = 「目标 - 视口中心」。
+   分层拆开看：
+     1. translate(-50%, -50%) —— 把锚点自身中心对齐到它的定位点
+        （left:50% / top:50%，即容器中心）。这两个 50% 用在这里是正确的，
+        因为就是要按元素自身尺寸做居中。
+     2. translate(基准 - 容器中心) —— 从容器中心挪到目标位置。
+        水平：变量是 vw / px，容器中心是 50vw。
+        垂直：变量是 vh，容器中心必须写 50vh，
+              不能写 50%（那会按锚点自身高度解析，位移全错）。
+     3. translate(拖拽增量) —— 用户拖动产生的相对偏移。
 
-   最后再叠加一层拖拽增量 --fairy-eye-drag-x / -y：
-   拖拽是相对基准的偏移，不是绝对坐标。这样窗口缩放时
-   基准仍会自适应，拖过的眼睛跟着基准一起走，不会跑偏。 */
+   之前光源偏、眼睛也偏，就是因为三个 translate 混用了 % 和绝对单位。 */
 [data-fairy-eye-dock] .fairy-eye-dock-anchor {
   top: 50%;
   bottom: auto;
   transform: translate(-50%, -50%)
-    translate(calc(var(--fairy-eye-x) - 50vw), calc(var(--fairy-eye-y) - 50%))
+    translate(calc(var(--fairy-eye-x) - 50vw), calc(var(--fairy-eye-y) - 50vh))
     translate(var(--fairy-eye-drag-x, 0px), var(--fairy-eye-drag-y, 0px));
   /* 可点击区只围住眼睛本体：
      内容按 240 渲染后整体缩放到 0.3167，视觉约 76px。
-     这里用 clamp 把热区收到视觉尺寸附近，
+     这里把热区收到视觉尺寸附近，
      否则 240px 的透明方块会挡住周围一大片界面。 */
   width: var(--fairy-eye-hit, 240px);
   height: var(--fairy-eye-hit, 240px);

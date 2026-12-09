@@ -28,9 +28,13 @@ function getTrayIconPath(): string {
   const isMac = process.platform === 'darwin';
   const isWin = process.platform === 'win32';
 
+  // 开发模式下 __dirname 指向 dist-electron/main，
+  // 而资源在项目根的 resources/tray，必须退两级。
+  // 只退一级会得到 dist-electron/resources/tray（不存在），
+  // 托盘图标因此加载失败变成空白格。
   const basePath = app.isPackaged
     ? path.join(process.resourcesPath, 'tray')
-    : path.join(__dirname, '..', 'resources', 'tray');
+    : path.join(__dirname, '..', '..', 'resources', 'tray');
 
   if (isMac) {
     return path.join(basePath, 'tray-icon-mac.png');

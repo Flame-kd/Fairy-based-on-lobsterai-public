@@ -1526,9 +1526,27 @@ export class RemoteStore {
     return this.transaction(() => {
       const run = this.run(sessionId);
       if (!run || run.runId !== runId || this.get(`runCommand:${sessionId}`) !== null) return false;
+      const ownerHash = payloadHash(this.owner(sessionId));
+      // A dispatch row can be stranded in 'dispatching' when the process dies between
+      // markExecutionDispatch() and the run's terminal write. markExecutionDispatch()
+      // returns early for that phase, and the version guard below only settles v1 rows,
+      // so such a row would block SessionCommand forever. Settle the previous boot's
+      // stranded 'dispatching'/v2 row as well. Rows from this boot are left untouched
+      // because that execution may still be live.
+      const strandedDispatching = this.db.prepare(
+        'SELECT 1 FROM local_execution_dispatch WHERE session_id=? AND run_id=? AND origin=? AND phase=? AND version=2 AND owner_hash=? AND boot_id<>?',
+      ).get(sessionId, runId, LocalDispatchOrigin.Local, LocalDispatchPhase.Dispatching, ownerHash, this.dispatchBootId);
+      if (strandedDispatching) {
+        const stranded = this.db.prepare(
+          'UPDATE local_execution_dispatch SET phase=?,version=version+1 WHERE session_id=? AND run_id=? AND origin=? AND phase=? AND version=2 AND owner_hash=? AND boot_id<>?',
+        ).run(LocalDispatchPhase.NotDispatched, sessionId, runId, LocalDispatchOrigin.Local, LocalDispatchPhase.Dispatching, ownerHash, this.dispatchBootId).changes;
+        if (stranded !== 1) return false;
+        this.updateRun(sessionId, 'interrupted');
+        return true;
+      }
       const changed = this.db.prepare('UPDATE local_execution_dispatch SET phase=?,version=version+1 WHERE session_id=? AND run_id=? AND boot_id=? AND origin=? AND phase=? AND version=1 AND owner_hash=?')
         .run(LocalDispatchPhase.NotDispatched, sessionId, runId, this.dispatchBootId, LocalDispatchOrigin.Local,
-          LocalDispatchPhase.Prepared, payloadHash(this.owner(sessionId))).changes;
+          LocalDispatchPhase.Prepared, ownerHash).changes;
       if (changed !== 1) return false;
       this.updateRun(sessionId, 'interrupted');
       return true;

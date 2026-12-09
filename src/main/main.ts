@@ -4346,9 +4346,13 @@ const BROWSER_ANNOTATION_PRELOAD_PATH = path.join(__dirname, 'browserAnnotationP
 // 获取应用图标路径（Windows 使用 .ico，其他平台使用 .png）
 const getAppIconPath = (): string | undefined => {
   if (process.platform !== 'win32' && process.platform !== 'linux') return undefined;
+  // 开发模式下 __dirname 是 dist-electron/main，
+  // 资源在项目根目录的 resources/tray，所以要往上退两级到项目根，
+  // 再进 resources/tray。之前只退了一级（到 dist-electron），
+  // 解析出不存在的 dist-electron/resources/tray，导致窗口与托盘图标空白。
   const basePath = app.isPackaged
     ? path.join(process.resourcesPath, 'tray')
-    : path.join(__dirname, '..', 'resources', 'tray');
+    : path.join(__dirname, '..', '..', 'resources', 'tray');
   return process.platform === 'win32'
     ? path.join(basePath, 'tray-icon.ico')
     : path.join(basePath, 'tray-icon.png');
@@ -4361,8 +4365,9 @@ const getNotificationIconPath = (): string | null => {
         path.join(process.resourcesPath, 'icon.icns'),
       ]
     : [
-        path.join(__dirname, 'build/icons/png/512x512.png'),
-        path.join(__dirname, '../build/icons/png/512x512.png'),
+        // 开发模式：__dirname 是 dist-electron/main，项目根的 build 要退两级
+        path.join(__dirname, '..', '..', 'build/icons/png/512x512.png'),
+        path.join(__dirname, '..', 'build/icons/png/512x512.png'),
       ];
   return candidates.find(candidate => fs.existsSync(candidate)) ?? null;
 };
