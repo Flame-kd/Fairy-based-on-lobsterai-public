@@ -324,5 +324,7 @@ export interface CoworkRuntime {
   getTurnRunIds?(sessionId: string): string[];
   getSessionConfirmationMode(sessionId: string): 'modal' | 'text' | null;
   deleteSubagentSession?(parentSessionId: string, runId: string): Promise<boolean>;
-  onSessionDeleted?(sessionId: string): void;
+  onSessionDeleted?(sessionId: string, nativeId?: string): void;
+  /** Read the native DSH id while the session row still exists, before deletion commits. */
+  resolveDshSessionIdForDeletion?(sessionId: string): string | null;
 }

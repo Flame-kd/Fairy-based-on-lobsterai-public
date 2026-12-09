@@ -376,10 +376,14 @@ export class CoworkEngineRouter extends EventEmitter implements CoworkRuntime {
     return this.runtime.deleteSubagentSession(parentSessionId, runId);
   }
 
-  onSessionDeleted(sessionId: string): void {
+  onSessionDeleted(sessionId: string, nativeId?: string): void {
     this.sessionEngine.delete(sessionId);
     this.clearRequestEngineBySession(sessionId);
-    this.runtime.onSessionDeleted?.(sessionId);
+    this.runtime.onSessionDeleted?.(sessionId, nativeId);
+  }
+
+  resolveDshSessionIdForDeletion(sessionId: string): string | null {
+    return this.runtime.resolveDshSessionIdForDeletion?.(sessionId) ?? null;
   }
 
   handleEngineConfigChanged(nextEngine: CoworkAgentEngine): void {

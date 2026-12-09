@@ -6053,7 +6053,7 @@ if (!gotTheLock) {
         // Notify runtime to purge in-memory caches for this session
         // so that channel messages can create a fresh session.
         try {
-          getCoworkEngineRouter().onSessionDeleted(sessionId);
+          getCoworkEngineRouter().onSessionDeleted(sessionId, sessionDeletionService?.nativeIdForCleanup(sessionId));
         } catch {
           cleanupFailed = true;
         }

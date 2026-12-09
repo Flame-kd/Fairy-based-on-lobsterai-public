@@ -14,6 +14,15 @@ const terminal = new Set<RemoteRunStatusValue>([
 ]);
 export class SessionDeletionService {
   private cleanupCursor = '';
+  /**
+   * Native DSH ids captured just before a session row is dropped.
+   *
+   * finishCleanup() runs after the delete transaction, when cowork_sessions no longer has
+   * the row, so the runtime can no longer resolve the DSH id and skips deleting the session
+   * files. DSH then re-imports the conversation on the next launch. The id is stashed here
+   * keyed by Cowork session so the cleanup callback can still reach those files.
+   */
+  private readonly nativeIds = new Map<string, string>();
   constructor(private readonly store: CoworkStore, private readonly runtime: CoworkRuntime,
     private readonly cleanup: (sessionId: string) => void, private readonly getOwner: () => RemoteOwner | null,
     private readonly getAccountEpoch?: () => string | number) {
@@ -71,6 +80,14 @@ export class SessionDeletionService {
   }
 
   private commit(sessionIds: string[], recordReceipt?: () => void): void {
+    // Capture the native DSH id before the row is gone, so post-commit cleanup can still
+    // remove the DSH session files instead of letting them be re-imported later.
+    for (const sessionId of sessionIds) {
+      try {
+        const nativeId = this.runtime.resolveDshSessionIdForDeletion?.(sessionId);
+        if (nativeId) this.nativeIds.set(sessionId, nativeId);
+      } catch { /* A missing native id only means no files to remove. */ }
+    }
     this.store.runSessionTransaction(() => {
       recordReceipt?.();
       for (const sessionId of sessionIds) {
@@ -86,10 +103,16 @@ export class SessionDeletionService {
     }
   }
 
+  /** Native DSH id captured for a session whose Cowork row has already been deleted. */
+  nativeIdForCleanup(sessionId: string): string | undefined {
+    return this.nativeIds.get(sessionId);
+  }
+
   private finishCleanup(sessionId: string): void {
     // Retried cleanup records have no trusted owner after deletion; do not correlate them with the current account's session IDs.
     const telemetry = captureRemoteTelemetry({ lane: 'control', operation_kind: 'cleanup' });
     try { this.cleanup(sessionId); this.store.remote.remove(`${CleanupPrefix}${sessionId}`); }
     catch (error) { telemetry.emit(TelemetryEvent.SyncStage, { stage: 'cleanup', outcome: 'deferred', reason: 'LOCAL_IO_FAILED' }); console.warn('[SessionDeletion] Post-commit cleanup deferred', error); }
+    finally { this.nativeIds.delete(sessionId); }
   }
 }

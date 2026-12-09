@@ -2660,7 +2660,11 @@ export class DshRuntimeAdapter extends EventEmitter implements CoworkRuntime {
     return this.activeTurns.get(sessionId)?.confirmationMode ?? null;
   }
 
-  onSessionDeleted(sessionId: string): void {
+  resolveDshSessionIdForDeletion(sessionId: string): string | null {
+    return this.resolveExistingDshSessionId(sessionId);
+  }
+
+  onSessionDeleted(sessionId: string, nativeId?: string): void {
     this.remoteEvidence.stopObservation(sessionId);
     this.stopSession(sessionId);
     this.externalSessionSync?.handleCoworkSessionDeleted(sessionId);
@@ -2673,7 +2677,9 @@ export class DshRuntimeAdapter extends EventEmitter implements CoworkRuntime {
     this.sessionContextWindows.delete(sessionId);
     this.sessionResolvedContextTokens.delete(sessionId);
     this.sessionBoundModels.delete(sessionId);
-    const dshSessionId = this.resolveExistingDshSessionId(sessionId);
+    // The Cowork row is usually gone by now, so prefer the id captured before deletion.
+    // Without it the DSH files survived and the next launch re-imported the conversation.
+    const dshSessionId = nativeId ?? this.resolveExistingDshSessionId(sessionId);
     if (dshSessionId) {
       this.dshToCoworkSession.delete(dshSessionId);
       this.liveProjectionsByDshSession.delete(dshSessionId);
