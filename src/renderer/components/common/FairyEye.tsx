@@ -11,7 +11,7 @@ import React from 'react';
 
 import { FAIRY_EYE_SVG } from './fairyEyeSvg';
 
-export type FairyEyeMood = 'idle' | 'thinking' | 'working' | 'done';
+export type FairyEyeMood = 'idle' | 'thinking' | 'working' | 'done' | 'working_mode';
 
 interface FairyEyeProps {
   /** 情绪状态，驱动不同的动画组合 */
@@ -24,6 +24,19 @@ interface FairyEyeProps {
   style?: React.CSSProperties;
 }
 
+/**
+ * `working_mode` —— 工作态的标准外观。
+ *
+ * 定义为「AI 正在干活时眼睛应该呈现的样子」，与 `working` 的区别：
+ * - `working` 是瞬时的忙碌脉冲（扫描线 + 加速旋转），用完即走
+ * - `working_mode` 是长时间作业时的稳态：呼吸、光晕、波纹、角标旋转全部照常，
+ *   不叠加扫描线，避免长时间闪烁造成视觉疲劳
+ *
+ * 当前实现等同于默认外观（不额外附加元素），
+ * 独立成状态是为了以后微调工作态时不影响其它状态。
+ */
+const isWorkingMode = (mood: FairyEyeMood) => mood === 'working_mode';
+
 const FairyEye: React.FC<FairyEyeProps> = ({
   mood = 'idle',
   size = 64,
@@ -34,6 +47,7 @@ const FairyEye: React.FC<FairyEyeProps> = ({
   <div
     className={['fz3-eye', className].filter(Boolean).join(' ')}
     data-mood={mood}
+    data-working-mode={isWorkingMode(mood) ? 'true' : undefined}
     style={{ width: size, height: size, ...style }}
     aria-hidden="true"
   >

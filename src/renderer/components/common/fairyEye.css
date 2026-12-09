@@ -160,6 +160,42 @@
   animation: fz3-corners 1.9s linear infinite;
 }
 
+/* ── working_mode：工作态的标准外观 ──────────────────
+   AI 长时间作业时的稳态。保留呼吸、光晕、波纹、角标旋转，
+   不叠加扫描线，避免长时间闪烁。
+   这里显式声明各项时长，改动工作态时只动这一块，不影响其它状态。 */
+.fz3-eye[data-mood='working_mode'] {
+  --fz3-wm-breath: 1.5s;
+}
+
+.fz3-eye[data-mood='working_mode'] .fz3-eye-svg #sclera {
+  animation-duration: var(--fz3-wm-breath);
+}
+
+.fz3-eye[data-mood='working_mode'] .fz3-eye-svg #iris-outer {
+  animation-duration: var(--fz3-wm-breath);
+}
+
+.fz3-eye[data-mood='working_mode'] .fz3-eye-svg #iris-blue {
+  animation-duration: var(--fz3-wm-breath);
+}
+
+.fz3-eye[data-mood='working_mode'] .fz3-eye-svg #pupil {
+  animation-duration: var(--fz3-wm-breath);
+}
+
+.fz3-eye[data-mood='working_mode'] .fz3-eye-svg #corners {
+  animation-duration: 12s;
+}
+
+.fz3-eye[data-mood='working_mode'] .fz3-eye-svg #highlight {
+  animation-duration: 3.6s;
+}
+
+.fz3-eye[data-mood='working_mode'] .fz3-eye-halo {
+  animation-duration: 4s;
+}
+
 .fz3-eye:hover .fz3-eye-svg {
   transform: scale(1.07);
 }

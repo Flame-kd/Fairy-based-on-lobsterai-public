@@ -1175,7 +1175,7 @@ const CoworkView: React.FC<CoworkViewProps> = ({
                           style={{ animationDelay: '40ms', animationFillMode: 'both' }}
                         >
                           <FairyEye
-                            mood={isStreaming ? 'working' : 'idle'}
+                            mood={isStreaming ? 'working_mode' : 'idle'}
                             size={240}
                             className="fairy-eye-hero"
                           />
