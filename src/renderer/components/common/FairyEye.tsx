@@ -77,7 +77,7 @@ const FairyEye: React.FC<FairyEyeProps> = ({
   size = 64,
   withHalo = true,
   glitchOnMoodChange = true,
-  tearEnabled = false,
+  tearEnabled = true,
   className,
   style,
 }) => {
