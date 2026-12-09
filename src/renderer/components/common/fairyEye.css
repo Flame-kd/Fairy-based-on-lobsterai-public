@@ -38,6 +38,19 @@
   animation: fz3-corners 12s linear infinite;
 }
 
+/* 呼吸缩放必须显式绕视口中心 (80,80)。
+   SVG 元素默认 transform-box 是 view-box、transform-origin 是 0 0，
+   叠加元素自带的内联 transform 后基准会漂到左上角，
+   表现为色块朝左上角周期伸缩而不是原地胀缩。 */
+.fz3-eye-svg #sclera,
+.fz3-eye-svg #iris-outer,
+.fz3-eye-svg #iris-blue,
+.fz3-eye-svg #pupil,
+.fz3-eye-svg #highlight {
+  transform-box: view-box;
+  transform-origin: 80px 80px;
+}
+
 .fz3-eye-svg #sclera {
   animation: fz3-breath-a 1.5s cubic-bezier(0.72, 0, 0.28, 1) infinite alternate;
 }
