@@ -26,6 +26,10 @@ interface FairyEyeProps {
   size?: number;
   /** 是否显示外圈光环与波纹 */
   withHalo?: boolean;
+  /** 状态切换时是否播放横向碎裂过渡，默认开启 */
+  glitchOnMoodChange?: boolean;
+  /** 是否叠加常态周期性细撕裂，默认关闭（效果还需打磨） */
+  tearEnabled?: boolean;
   className?: string;
   style?: React.CSSProperties;
 }
@@ -43,25 +47,84 @@ interface FairyEyeProps {
  * 在 `working_mode` 基础上做减法：
  * - 去掉外圈波纹扩散（`.fz3-eye-ring` 不渲染）
  * - 去掉上眼皮遮片（SVG 内 `#fz3-lid-cover` 隐藏），眼神更敞亮
+ *
+ * ── 状态切换的横向碎裂过渡 ──
+ *
+ * `mood` 变化时不直接切样式，而是先播一段 160ms 的横向错位：
+ * 旧状态压在底层，新状态叠在上层，两层各自被 clip-path 切成若干
+ * 高度不等的横条并朝相反方向错开，中途再抖一次，最后归位。
+ * 视觉上是「旧画面被撕碎、新画面重新对齐」，而不是硬切。
+ *
+ * 实现要点：
+ * - `displayMood` 在过渡期间仍然指向旧状态，过渡结束才追上新状态，
+ *   所以底层始终是真正的旧画面
+ * - 过渡期间冻结呼吸/旋转（CSS 侧处理），干扰感更明确
+ * - `prefers-reduced-motion` 下跳过过渡，直接切换
  */
 const isWorkingMode = (mood: FairyEyeMood) => mood === 'working_mode';
 const isRelaxedMode = (mood: FairyEyeMood) => mood === 'relaxed_mode';
+
+/** 过渡总时长，与 CSS 里 fz3-glitch-* 的 animation-duration 保持一致 */
+const GLITCH_DURATION_MS = 160;
+
+const prefersReducedMotion = (): boolean => {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+};
 
 const FairyEye: React.FC<FairyEyeProps> = ({
   mood = 'idle',
   size = 64,
   withHalo = true,
+  glitchOnMoodChange = true,
+  tearEnabled = false,
   className,
   style,
 }) => {
-  const relaxed = isRelaxedMode(mood);
+  // 底层实际渲染的状态：过渡期间停留在旧值，让旧画面留在底层
+  const [displayMood, setDisplayMood] = React.useState<FairyEyeMood>(mood);
+  // 是否正在播放碎裂过渡
+  const [glitching, setGlitching] = React.useState(false);
+  // 本次过渡要呈现的新状态，供上层叠层使用
+  const [incomingMood, setIncomingMood] = React.useState<FairyEyeMood | null>(null);
+
+  React.useEffect(() => {
+    if (mood === displayMood) return;
+
+    if (!glitchOnMoodChange || prefersReducedMotion()) {
+      setDisplayMood(mood);
+      setGlitching(false);
+      setIncomingMood(null);
+      return;
+    }
+
+    // 开始过渡：新状态挂到叠层，底层继续显示旧状态
+    setIncomingMood(mood);
+    setGlitching(true);
+
+    const timer = window.setTimeout(() => {
+      // 过渡结束：底层追上新状态，撤掉叠层
+      setDisplayMood(mood);
+      setGlitching(false);
+      setIncomingMood(null);
+    }, GLITCH_DURATION_MS);
+
+    return () => window.clearTimeout(timer);
+  }, [mood, displayMood, glitchOnMoodChange]);
+
+  const relaxed = isRelaxedMode(displayMood);
+  // 叠层用新状态的外观；不在过渡中时为 null
+  const overlayMood = glitching ? incomingMood : null;
+  const overlayRelaxed = overlayMood ? isRelaxedMode(overlayMood) : false;
 
   return (
     <div
       className={['fz3-eye', className].filter(Boolean).join(' ')}
-      data-mood={mood}
-      data-working-mode={isWorkingMode(mood) ? 'true' : undefined}
+      data-mood={displayMood}
+      data-working-mode={isWorkingMode(displayMood) ? 'true' : undefined}
       data-relaxed-mode={relaxed ? 'true' : undefined}
+      data-glitching={glitching ? 'true' : undefined}
+      data-incoming-mood={overlayMood ?? undefined}
       style={{ width: size, height: size, ...style }}
       aria-hidden="true"
     >
@@ -73,8 +136,53 @@ const FairyEye: React.FC<FairyEyeProps> = ({
         // SVG 是静态可信内容（本地打包资源），不是用户输入
         dangerouslySetInnerHTML={{ __html: FAIRY_EYE_SVG }}
       />
-      {mood === 'working' && <span className="fz3-eye-scan" />}
-      {mood === 'done' && <span className="fz3-eye-flash" />}
+      {displayMood === 'working' && <span className="fz3-eye-scan" />}
+      {displayMood === 'done' && <span className="fz3-eye-flash" />}
+
+      {/* 常态周期性撕裂（默认关闭，效果待打磨）。
+          主画面完全不动，A 层只显示偶数位横带、B 层只显示奇数位横带，
+          两层反向位移，于是相邻横带各自错开。
+          注意：CSS 里没有对应规则时这两层会以完整眼睛显示，
+          改这里必须同步改 fairyEye.css。 */}
+      {tearEnabled && (
+        <>
+          <span
+            className={[
+              'fz3-eye-svg',
+              'fz3-eye-svg--tear',
+              'fz3-eye-svg--tear-a',
+              relaxed ? 'fz3-eye-svg--tear-relaxed' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            dangerouslySetInnerHTML={{ __html: FAIRY_EYE_SVG }}
+          />
+          <span
+            className={[
+              'fz3-eye-svg',
+              'fz3-eye-svg--tear',
+              'fz3-eye-svg--tear-b',
+              relaxed ? 'fz3-eye-svg--tear-relaxed' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            dangerouslySetInnerHTML={{ __html: FAIRY_EYE_SVG }}
+          />
+        </>
+      )}
+
+      {/* 切换碎裂：叠一层新状态的画面，被 CSS 切成多条错位横带。
+          叠层自己带 data-incoming-mood，CSS 用
+          .fz3-eye-svg--incoming[data-relaxed-mode='true'] 这类后代选择器
+          驱动它的图层样式，这样新状态的外观在叠层里也成立。 */}
+      {overlayMood && (
+        <span
+          className="fz3-eye-svg fz3-eye-svg--incoming"
+          data-incoming-mood={overlayMood}
+          data-relaxed-mode={overlayRelaxed ? 'true' : undefined}
+          dangerouslySetInnerHTML={{ __html: FAIRY_EYE_SVG }}
+        />
+      )}
     </div>
   );
 };
