@@ -19,7 +19,13 @@
   position: absolute;
   left: 50%;
   top: 50%;
-  /* 用 translate 定位锚点本身，transform 由状态规则覆盖 */
+  /* 关键：锚点必须有实际尺寸，否则是一个 0×0 的点，
+     即使 pointer-events: auto 也没有任何可点击区域，拖拽会完全失效。
+     这里取眼睛内容本身的大小（FairyEye 固定按 240 渲染），
+     再用 transform 的 -50% 让它以自身中心对齐到目标坐标。 */
+  width: 240px;
+  height: 240px;
+  /* translate 里的百分比是相对自身尺寸，所以 -50% 正好是中心对齐 */
   transition:
     transform 620ms cubic-bezier(0.4, 0, 0.2, 1),
     opacity 320ms ease;
@@ -27,12 +33,20 @@
 }
 
 .fairy-eye-dock {
-  /* 尺寸由组件的 size 属性写成内联 style，
-     CSS 只负责过渡与滤镜，不重复声明 width/height，
-     否则会和内联值冲突，过渡也不会生效 */
+  /* 尺寸固定按 240 渲染，两态之间靠 scale 缩放。
+     用 transform 而不是 width/height：
+     - transform 只影响合成层，不触发 layout，动画更顺
+     - 内联 width/height 没有 transition，切换会硬跳
+     缓动与锚点的位移保持一致，两者同时起停，
+     视觉上才是"一边缩小一边滑过去"的连续动作。 */
+  --fairy-eye-scale: 1;
+  transform: scale(var(--fairy-eye-scale));
+  transform-origin: center center;
   transition:
+    transform 620ms cubic-bezier(0.4, 0, 0.2, 1),
     filter 620ms ease;
   margin: 0 auto;
+  will-change: transform;
 }
 
 /* ── 首页占位 ───────────────────────────────────────
@@ -59,62 +73,151 @@
   }
 }
 
-/* ── 首页态：大眼居中 ───────────────────────────────
-   位于容器垂直方向略偏上的位置，与输入框上方的空白区对齐。
-   这里用 44% 而不是 50%，因为输入框占掉底部约 120px，
-   视觉重心需要相应上移。 */
-[data-fairy-eye-dock='hero'] .fairy-eye-dock-anchor {
-  /* 显式回到顶部 50% 定位：从 docked 切回时，
-     如果不重置 top/bottom，锚点会留在底部，眼睛从下往上飞 */
-  top: 50%;
-  bottom: auto;
-  transform: translate(-50%, -50%) translateY(-6vh);
+/* ── 眼睛位置变量（定义在共同父级）───────────────────
+   变量挂在 CoworkView 的根节点上，而不是各自组件内部，
+   因为背景层和眼睛层是兄弟节点：子节点上定义的变量
+   兄弟读不到，必须提到公共祖先。
+
+   这组值同时表示两件事：
+     --fairy-eye-x  眼睛中心的水平位置，也是光源的水平位置
+     --fairy-eye-y  眼睛中心的垂直位置，也是光源的垂直位置
+   于是眼睛怎么动、光源就怎么跟，不靠两套动画各自插值后凑巧对齐。
+
+   CSS 变量默认不可动画，所以位移仍由 transform 承担；
+   变量只保证两处引用同一个值，落点必然一致。 */
+[data-fairy-view='hero'] {
+  /* 水平用 vw 而不是 %：translateX 里的百分比是相对元素自身宽度，
+     不是视口，用 % 会算错。背景的 radial-gradient at 位置接受 vw。 */
+  --fairy-eye-x: 50vw;
+  --fairy-eye-y: 44%;
 }
 
+[data-fairy-view='docked'] {
+  --fairy-eye-x: clamp(72px, 12vw, 200px);
+  --fairy-eye-y: 40%;
+}
+
+/* 窄窗口时输入框几乎占满宽度，左侧空间不足。
+   改成覆盖变量本身，而不是覆盖 transform ——
+   这样背景光源读到的仍是同一组变量，会跟着一起移动。 */
+@media (max-width: 900px) {
+  [data-fairy-view='docked'] {
+    --fairy-eye-x: 88px;
+    --fairy-eye-y: 22%;
+  }
+}
+
+/* ── 锚点定位：两态共用同一套公式 ───────────────────
+   锚点基准在 left:50% / top:50%（视口中心），
+   目标位置由变量给出，所以位移量 = 「目标 - 视口中心」。
+
+   最后再叠加一层拖拽增量 --fairy-eye-drag-x / -y：
+   拖拽是相对基准的偏移，不是绝对坐标。这样窗口缩放时
+   基准仍会自适应，拖过的眼睛跟着基准一起走，不会跑偏。 */
+[data-fairy-eye-dock] .fairy-eye-dock-anchor {
+  top: 50%;
+  bottom: auto;
+  transform: translate(-50%, -50%)
+    translate(calc(var(--fairy-eye-x) - 50vw), calc(var(--fairy-eye-y) - 50%))
+    translate(var(--fairy-eye-drag-x, 0px), var(--fairy-eye-drag-y, 0px));
+  /* 可点击区只围住眼睛本体：
+     内容按 240 渲染后整体缩放到 0.3167，视觉约 76px。
+     这里用 clamp 把热区收到视觉尺寸附近，
+     否则 240px 的透明方块会挡住周围一大片界面。 */
+  width: var(--fairy-eye-hit, 240px);
+  height: var(--fairy-eye-hit, 240px);
+}
+
+[data-fairy-eye-dock='hero'] .fairy-eye-dock-anchor {
+  --fairy-eye-hit: 240px;
+}
+
+[data-fairy-eye-dock='docked'] .fairy-eye-dock-anchor {
+  --fairy-eye-hit: 84px;
+}
+
+/* ── 拖拽态 ─────────────────────────────────────────
+   只在缩放动画落定后由组件加上 data-draggable，
+   首页大眼与过渡途中的眼睛都不带这个属性。
+
+   注意这条必须写在下面 [data-fairy-eye-dock='docked'] 的
+   pointer-events: none 之后，否则会被它覆盖而点不到。
+
+   拖拽时关掉 transform 过渡：否则每一帧的位移都会被 620ms 的
+   缓动拖慢，鼠标和眼睛之间产生明显滞后，手感发黏。 */
+
 [data-fairy-eye-dock='hero'] .fairy-eye-dock {
+  /* 首页：1.0 倍，即完整的 240px */
+  --fairy-eye-scale: 1;
   filter: drop-shadow(0 0 60px rgba(52, 96, 240, 0.55));
 }
 
-/* ── 会话态：缩小停到输入框左上方 ───────────────────
-   位置全部用视口比例表达，窗口缩放时保持相对位置不变，
-   而不是靠绝对像素硬顶（那样换个窗口尺寸就错位）。
-
-   垂直：眼睛中心放在视口高度的 40% 处，在输入框上方、
-   标题区之下，不会压住对话内容。
-
-   水平：贴住视口左边缘。这里用 `calc(50vw - Npx)` 直接算出
-   「离左边缘多远」，N 就是眼睛中心到左边缘的距离。
-   用 clamp 兜底：窗口再窄也至少留 56px（不贴边），
-   再宽也不会超过 14vw（不飘离左侧）。 */
-[data-fairy-eye-dock='docked'] .fairy-eye-dock-anchor {
-  top: 40%;
-  bottom: auto;
-  /* 锚点本来就在 left:50%（即视口中心），
-     要把它挪到离左边缘 N 处，位移量就是「半个视口 - N」。
-     这里 N 用 clamp 控制：窄屏留 72px 不贴边，
-     宽屏最多推到 200px，保持明显的左靠但不离开边缘太远。 */
-  transform: translate(-50%, -50%)
-    translateX(calc(-1 * (50vw - clamp(72px, 12vw, 200px))));
-}
-
 [data-fairy-eye-dock='docked'] .fairy-eye-dock {
+  /* 240 * 0.3167 ≈ 76px，与首页大眼保持同一比例关系 */
+  --fairy-eye-scale: 0.3167;
   filter: drop-shadow(0 0 26px rgba(52, 96, 240, 0.42));
 }
 
-/* 会话态下眼睛拦不到鼠标，避免挡住输入框上方的交互 */
-[data-fairy-eye-dock='docked'] {
+/* 会话态下眼睛默认拦截不到鼠标，避免挡住输入框上方的交互。
+   拖拽开放后由下方更具体的规则改回 auto。 */
+[data-fairy-eye-dock='docked'] .fairy-eye-dock-anchor {
   pointer-events: none;
 }
 
-/* 窗口过窄时输入框几乎占满宽度，左侧空间不足。
-   这时的做法不是继续往左硬挤（会贴边或被裁），
-   而是把眼睛抬到内容上方，横向保持在偏左 1/4 处，
-   避开标题与输入框，依然可见。 */
-@media (max-width: 900px) {
-  [data-fairy-eye-dock='docked'] .fairy-eye-dock-anchor {
-    top: 22%;
-    transform: translate(-50%, -50%) translateX(calc(-1 * (50vw - 88px)));
-  }
+[data-fairy-eye-dock='docked'] .fairy-eye-dock-anchor[data-draggable='true'] {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  transition: none;
+  /* 给一个完全透明的背景：
+     纯空 div 在部分情况下不参与命中测试，
+     有 background 后命中区域才是确定的。
+     transparent 不影响任何视觉。 */
+  background: transparent;
+}
+
+/* 拖拽态下让眼睛内容也参与命中：
+   .fz3-eye 自身是 pointer-events: none，
+   会导致内容区域相当于"透明洞"，只剩锚点外框可点。
+   这里把内容一并放开，命中范围才和视觉一致。 */
+[data-fairy-eye-dock='docked'] .fairy-eye-dock-anchor[data-draggable='true'] .fz3-eye,
+[data-fairy-eye-dock='docked'] .fairy-eye-dock-anchor[data-draggable='true'] .fz3-eye * {
+  pointer-events: auto;
+}
+
+/* 眼睛内部的装饰层不该吃掉事件，统一交回锚点处理 */
+[data-fairy-eye-dock='docked'] .fairy-eye-dock-anchor[data-draggable='true'] .fz3-eye-halo,
+[data-fairy-eye-dock='docked'] .fairy-eye-dock-anchor[data-draggable='true'] .fz3-eye-ring,
+[data-fairy-eye-dock='docked'] .fairy-eye-dock-anchor[data-draggable='true'] .fz3-eye-scan,
+[data-fairy-eye-dock='docked'] .fairy-eye-dock-anchor[data-draggable='true'] .fz3-eye-flash {
+  pointer-events: none;
+}
+
+[data-fairy-eye-dock='docked'] .fairy-eye-dock-anchor[data-draggable='true']:active {
+  cursor: grabbing;
+}
+
+/* ── 拖拽期间全局禁用选中 ───────────────────────────
+   不这么做的话，按住眼睛拖动会被浏览器当成选区操作：
+   即使指针没有碰到文字，拖过的地方也会把文本一并选中，
+   而且松手后选区还留着，观感很糟。
+   组件在 pointerdown 时给 <html> 加这个类，pointerup 时移除。
+
+   user-select 会被子元素继承，所以只声明在 html 上就够，
+   不必用 * 通配（那样开销大）。 */
+html.fairy-eye-dragging {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* 拖拽过程中统一显示抓取光标，并避免过渡产生拖影 */
+html.fairy-eye-dragging,
+html.fairy-eye-dragging * {
+  cursor: grabbing !important;
+}
+
+html.fairy-eye-dragging .fairy-eye-dock-anchor {
+  transition: none !important;
 }
 
 /* 开「减少动态效果」时不做位移动画，直接切换 */

@@ -1,32 +1,36 @@
 import React from 'react';
 
 /**
- * Fairy 首页背景
+ * Fairy 背景
  *
  * 在原本纯色的 `--lobster-background`（#060b16）之上铺一层径向渐变，
- * 以眼睛所在的中心为光源，向外由青蓝过渡到深蓝再收进底色，
- * 让首页不再是单调的纯黑。
+ * 以眼睛所在位置为光源，向外由青蓝过渡到深蓝再收进底色。
  *
- * 为什么单独做一个组件、而不改主题的 background token：
- * - 主题的 background 是全局的（设置页、侧栏、弹窗都在用），
- *   改成渐变色会影响那些本该是纯色的地方
- * - 这里只用于首页空白态，会话开始后不渲染，避免干扰阅读
+ * 两种形态共用同一套渐变与动画，只改光源焦点与强度：
+ *   hero   —— 首页：眼睛 240px 居中偏上，光源大而亮，铺满视野
+ *   docked —— 会话：眼睛缩到左上角 76px，光源随之缩小并移向左上，
+ *              强度减弱，避免整片对话区被照亮影响阅读
  *
- * 渐变焦点用百分比的 `at 50% 38%`，比正中心略高：
- * 首页大眼徽在输入框上方的空白区居中，视线中心偏上一点更贴合。
+ * 为什么要跟随眼睛：
+ * 光源和眼睛如果不在同一位置，看起来就是两个不相干的东西；
+ * 光源跟着眼睛移动，才像是「眼睛在发光照亮周围」。
+ * 焦点位置与 fairyEyeDock.css 里的定位规则保持一致。
  */
 interface FairyBackdropProps {
-  /** 是否可见，通常传 !shouldPresentConversation */
+  /** 是否显示 */
   visible?: boolean;
+  /** 形态：首页大眼 / 会话小眼。默认 hero */
+  variant?: 'hero' | 'docked';
 }
 
-const FairyBackdrop: React.FC<FairyBackdropProps> = ({ visible = true }) => {
+const FairyBackdrop: React.FC<FairyBackdropProps> = ({ visible = true, variant = 'hero' }) => {
   if (!visible) return null;
 
   return (
     <div
       aria-hidden="true"
       data-fairy-backdrop="true"
+      data-fairy-backdrop-variant={variant}
       className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
     >
       {/* 主光源：围绕眼睛的蓝色光晕，最亮的一层 */}

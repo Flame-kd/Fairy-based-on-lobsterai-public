@@ -1,5 +1,5 @@
 /**
- * Fairy 首页背景
+ * Fairy 背景
  *
  * 以眼睛所在位置为光源中心的蓝色径向渐变，替代原本单调的纯黑背景。
  * 颜色取自 fairy 主题的 accent 体系：
@@ -8,18 +8,30 @@
  *   #1a2a6e  暗蓝（自定，介于 accent 与 background 之间）
  *   #060b16  底色（background）
  *
+ * 两种形态：
+ *   [data-fairy-backdrop-variant='hero']   首页，光源大、居中偏上、亮
+ *   [data-fairy-backdrop-variant='docked'] 会话，光源小、移到左上、弱
+ * 焦点位置与 fairyEyeDock.css 里眼睛的定位保持一致，
+ * 这样光源始终贴着眼睛，像眼睛在发光。
+ *
  * 所有层都是 position:absolute + inset:0，靠 z-index 与外层容器的层叠
  * 关系工作，不依赖任何宿主 DOM 结构。
  */
 
-/* ── 主光源 ─────────────────────────────────────────
-   紧贴眼睛的一圈青蓝辉光。用 ellipse 而不是 circle，
-   因为窗口是横向的，椭圆能让光晕更自然地铺开。 */
+/* ── 光源位置 ───────────────────────────────────────
+   焦点不硬写坐标，而是读 --fairy-eye-x / --fairy-eye-y。
+   这组变量定义在 CoworkView 根节点（[data-fairy-view]）上，
+   背景与眼睛是它的两个子节点，因此读到的是同一个值 ——
+   眼睛移到哪，光源就在哪，不存在两套动画对不齐的问题。
+
+   变量不可动画，所以位置本身是瞬间切换的；
+   但眼睛那边会平滑滑过去，背景的光晕范围与强度也有过渡，
+   视觉上仍是连贯的（详见下方 transition 说明）。 */
 .fairy-backdrop-core {
   position: absolute;
   inset: 0;
   background: radial-gradient(
-    ellipse 52% 46% at 50% 38%,
+    ellipse 52% 46% at var(--fairy-eye-x, 50vw) var(--fairy-eye-y, 44%),
     rgba(87, 232, 255, 0.18) 0%,
     rgba(72, 150, 245, 0.13) 26%,
     rgba(49, 69, 214, 0.1) 46%,
@@ -36,11 +48,37 @@
   position: absolute;
   inset: 0;
   background: radial-gradient(
-    ellipse 88% 78% at 50% 40%,
+    ellipse 88% 78% at var(--fairy-eye-x, 50vw) var(--fairy-eye-y, 44%),
     rgba(49, 69, 214, 0.16) 0%,
     rgba(35, 51, 160, 0.12) 38%,
     rgba(20, 32, 90, 0.08) 62%,
     transparent 88%
+  );
+}
+
+/* ── 形态差异 ───────────────────────────────────────
+   两种形态只改「光源大小与强度」，位置一律跟着眼睛变量走。
+   hero：范围大、亮，配 240px 的大眼
+   docked：范围小、暗一档，配 76px 的小眼，不抢阅读注意力 */
+[data-fairy-backdrop-variant='docked'] .fairy-backdrop-core {
+  background: radial-gradient(
+    ellipse 34% 30% at var(--fairy-eye-x, 72px) var(--fairy-eye-y, 40%),
+    rgba(87, 232, 255, 0.13) 0%,
+    rgba(72, 150, 245, 0.09) 28%,
+    rgba(49, 69, 214, 0.07) 50%,
+    rgba(26, 42, 110, 0.04) 72%,
+    transparent 100%
+  );
+  animation-duration: 11s;
+}
+
+[data-fairy-backdrop-variant='docked'] .fairy-backdrop-halo {
+  background: radial-gradient(
+    ellipse 64% 56% at var(--fairy-eye-x, 72px) var(--fairy-eye-y, 40%),
+    rgba(49, 69, 214, 0.11) 0%,
+    rgba(35, 51, 160, 0.08) 40%,
+    rgba(20, 32, 90, 0.05) 66%,
+    transparent 90%
   );
 }
 

@@ -246,6 +246,34 @@ const CoworkView: React.FC<CoworkViewProps> = ({
   const isStreaming = useSelector(selectIsStreaming);
   // 首页眼徽用：输入框里有文字时切到 working_mode，空的时候是 relaxed_mode
   const [hasDraftText, setHasDraftText] = useState(false);
+  // 容器引用：AI 输出结束时用来回读输入框真实内容
+  const coworkRootRef = useRef<HTMLDivElement | null>(null);
+
+  /**
+   * AI 输出结束后重新核对输入框是否为空。
+   *
+   * 为什么需要这个：
+   * hasDraftText 只在 onInput / onCompositionEnd 时更新，
+   * 但发送消息、清空输入框这些动作不一定触发 onInput，
+   * 于是状态可能一直停在 true，眼睛卡在 working_mode 退不回来。
+   * 这里在 isStreaming 由 true 变 false 时主动回读一次 DOM，
+   * 以输入框的真实内容为准。
+   */
+  useEffect(() => {
+    if (isStreaming) return;
+    const root = coworkRootRef.current;
+    if (!root) return;
+    const field = root.querySelector<HTMLElement>(
+      'textarea, input[type="text"], [contenteditable="true"], [role="textbox"]'
+    );
+    if (!field) return;
+    const text =
+      field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement
+        ? field.value
+        : (field.textContent ?? '');
+    const next = text.trim().length > 0;
+    setHasDraftText(prev => (prev === next ? prev : next));
+  }, [isStreaming]);
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
   const enterpriseAccountContext = useSelector(selectEnterpriseAccountContext);
   const isEnterpriseAccount = useSelector(selectIsEnterpriseAccount);
@@ -1088,6 +1116,9 @@ const CoworkView: React.FC<CoworkViewProps> = ({
   return (
     <div
       data-skin-cowork="true"
+      /* 当前视图形态挂在这一层：背景和眼睛都读这个属性，
+         于是两者的位置变量同源，光晕永远贴着眼睛走 */
+      data-fairy-view={shouldPresentConversation ? 'docked' : 'hero'}
       className="relative flex-1 flex flex-col bg-background h-full overflow-hidden"
       onInput={e => {
         // 输入框有内容就把眼徽切到 working_mode，清空后回到 relaxed_mode
@@ -1116,6 +1147,7 @@ const CoworkView: React.FC<CoworkViewProps> = ({
             : target.textContent ?? '';
         setHasDraftText(text.trim().length > 0);
       }}
+      ref={coworkRootRef}
     >
       <SessionSwipeNavigator />
       <SkinBackdrop
@@ -1123,8 +1155,13 @@ const CoworkView: React.FC<CoworkViewProps> = ({
           ? SkinBackdropVariant.Conversation
           : SkinBackdropVariant.Home}
       />
-      {/* 首页蓝色径向渐变背景，取代单调的纯黑；会话开始后自动隐藏 */}
-      <FairyBackdrop visible={!shouldPresentConversation} />
+      {/* 蓝色径向渐变背景，光源跟随眼睛位置：
+          首页用 hero 形态（大、居中偏上、亮），
+          会话用 docked 形态（小、左上、弱），切换时平滑过渡 */}
+      <FairyBackdrop
+        visible
+        variant={shouldPresentConversation ? 'docked' : 'hero'}
+      />
       <SkinAmbientEffects visible={!shouldPresentConversation} />
 
       {/* 眼睛停靠层：两种视图共用同一个节点，靠改定位/尺寸让它在大眼与
