@@ -11,7 +11,13 @@ import React from 'react';
 
 import { FAIRY_EYE_SVG } from './fairyEyeSvg';
 
-export type FairyEyeMood = 'idle' | 'thinking' | 'working' | 'done' | 'working_mode';
+export type FairyEyeMood =
+  | 'idle'
+  | 'thinking'
+  | 'working'
+  | 'done'
+  | 'working_mode'
+  | 'relaxed_mode';
 
 interface FairyEyeProps {
   /** 情绪状态，驱动不同的动画组合 */
@@ -32,10 +38,14 @@ interface FairyEyeProps {
  * - `working_mode` 是长时间作业时的稳态：呼吸、光晕、波纹、角标旋转全部照常，
  *   不叠加扫描线，避免长时间闪烁造成视觉疲劳
  *
- * 当前实现等同于默认外观（不额外附加元素），
- * 独立成状态是为了以后微调工作态时不影响其它状态。
+ * `relaxed_mode` —— 松弛态。
+ *
+ * 在 `working_mode` 基础上做减法：
+ * - 去掉外圈波纹扩散（`.fz3-eye-ring` 不渲染）
+ * - 去掉上眼皮遮片（SVG 内 `#fz3-lid-cover` 隐藏），眼神更敞亮
  */
 const isWorkingMode = (mood: FairyEyeMood) => mood === 'working_mode';
+const isRelaxedMode = (mood: FairyEyeMood) => mood === 'relaxed_mode';
 
 const FairyEye: React.FC<FairyEyeProps> = ({
   mood = 'idle',
@@ -43,24 +53,30 @@ const FairyEye: React.FC<FairyEyeProps> = ({
   withHalo = true,
   className,
   style,
-}) => (
-  <div
-    className={['fz3-eye', className].filter(Boolean).join(' ')}
-    data-mood={mood}
-    data-working-mode={isWorkingMode(mood) ? 'true' : undefined}
-    style={{ width: size, height: size, ...style }}
-    aria-hidden="true"
-  >
-    {withHalo && <span className="fz3-eye-halo" />}
-    {withHalo && <span className="fz3-eye-ring" />}
-    <span
-      className="fz3-eye-svg"
-      // SVG 是静态可信内容（本地打包资源），不是用户输入
-      dangerouslySetInnerHTML={{ __html: FAIRY_EYE_SVG }}
-    />
-    {mood === 'working' && <span className="fz3-eye-scan" />}
-    {mood === 'done' && <span className="fz3-eye-flash" />}
-  </div>
-);
+}) => {
+  const relaxed = isRelaxedMode(mood);
+
+  return (
+    <div
+      className={['fz3-eye', className].filter(Boolean).join(' ')}
+      data-mood={mood}
+      data-working-mode={isWorkingMode(mood) ? 'true' : undefined}
+      data-relaxed-mode={relaxed ? 'true' : undefined}
+      style={{ width: size, height: size, ...style }}
+      aria-hidden="true"
+    >
+      {withHalo && <span className="fz3-eye-halo" />}
+      {/* 松弛态不显示扩散波纹 */}
+      {withHalo && !relaxed && <span className="fz3-eye-ring" />}
+      <span
+        className="fz3-eye-svg"
+        // SVG 是静态可信内容（本地打包资源），不是用户输入
+        dangerouslySetInnerHTML={{ __html: FAIRY_EYE_SVG }}
+      />
+      {mood === 'working' && <span className="fz3-eye-scan" />}
+      {mood === 'done' && <span className="fz3-eye-flash" />}
+    </div>
+  );
+};
 
 export default FairyEye;

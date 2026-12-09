@@ -196,6 +196,44 @@
   animation-duration: 4s;
 }
 
+/* ── relaxed_mode：松弛态 ────────────────────────────
+   在 working_mode 基础上做减法：
+   - 去掉外圈波纹（由组件层不渲染 .fz3-eye-ring 实现）
+   - 去掉上眼皮遮片（下面隐藏 #fz3-lid-cover），眼神更敞亮
+   其余呼吸、光晕、角标、高光节奏与 working_mode 一致。 */
+.fz3-eye[data-mood='relaxed_mode'] {
+  --fz3-rm-breath: 1.5s;
+}
+
+.fz3-eye[data-mood='relaxed_mode'] .fz3-eye-svg #fz3-lid-cover {
+  display: none;
+}
+
+.fz3-eye[data-mood='relaxed_mode'] .fz3-eye-svg #sclera,
+.fz3-eye[data-mood='relaxed_mode'] .fz3-eye-svg #iris-outer,
+.fz3-eye[data-mood='relaxed_mode'] .fz3-eye-svg #iris-blue,
+.fz3-eye[data-mood='relaxed_mode'] .fz3-eye-svg #pupil {
+  animation-duration: var(--fz3-rm-breath);
+}
+
+.fz3-eye[data-mood='relaxed_mode'] .fz3-eye-svg #corners {
+  animation-duration: 12s;
+}
+
+.fz3-eye[data-mood='relaxed_mode'] .fz3-eye-svg #highlight {
+  animation-duration: 3.6s;
+}
+
+/* 光晕只呼吸明暗，不再缩放外扩——否则大尺寸下会像一圈波纹在扩散 */
+.fz3-eye[data-mood='relaxed_mode'] .fz3-eye-halo {
+  animation: fz3-glow 4s ease-in-out infinite;
+}
+
+@keyframes fz3-glow {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
 .fz3-eye:hover .fz3-eye-svg {
   transform: scale(1.07);
 }

@@ -242,6 +242,8 @@ const CoworkView: React.FC<CoworkViewProps> = ({
   const isHomeView = !currentSession;
   const sessionNavigationTargetId = useSelector(selectSessionNavigationTargetId);
   const isStreaming = useSelector(selectIsStreaming);
+  // 首页眼徽用：输入框里有文字时切到 working_mode，空的时候是 relaxed_mode
+  const [hasDraftText, setHasDraftText] = useState(false);
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
   const enterpriseAccountContext = useSelector(selectEnterpriseAccountContext);
   const isEnterpriseAccount = useSelector(selectIsEnterpriseAccount);
@@ -1082,7 +1084,37 @@ const CoworkView: React.FC<CoworkViewProps> = ({
   const isAgentHome = !isDefaultAgentId(currentAgentId) && Boolean(currentAgent) && !selectedActionId;
 
   return (
-    <div data-skin-cowork="true" className="relative flex-1 flex flex-col bg-background h-full overflow-hidden">
+    <div
+      data-skin-cowork="true"
+      className="relative flex-1 flex flex-col bg-background h-full overflow-hidden"
+      onInput={e => {
+        // 输入框有内容就把眼徽切到 working_mode，清空后回到 relaxed_mode
+        const target = e.target as HTMLElement | null;
+        if (!target) return;
+        const isTextField =
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'INPUT' ||
+          target.getAttribute('contenteditable') === 'true' ||
+          target.getAttribute('role') === 'textbox';
+        if (!isTextField) return;
+        const text =
+          target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'
+            ? (target as HTMLInputElement | HTMLTextAreaElement).value
+            : target.textContent ?? '';
+        const next = text.trim().length > 0;
+        setHasDraftText(prev => (prev === next ? prev : next));
+      }}
+      onCompositionEnd={e => {
+        // 中文输入法：拼音组合结束时再判一次
+        const target = e.target as HTMLElement | null;
+        if (!target) return;
+        const text =
+          target.tagName === 'TEXTAREA'
+            ? (target as HTMLTextAreaElement).value
+            : target.textContent ?? '';
+        setHasDraftText(text.trim().length > 0);
+      }}
+    >
       <SessionSwipeNavigator />
       <SkinBackdrop
         variant={shouldPresentConversation
@@ -1175,7 +1207,9 @@ const CoworkView: React.FC<CoworkViewProps> = ({
                           style={{ animationDelay: '40ms', animationFillMode: 'both' }}
                         >
                           <FairyEye
-                            mood={isStreaming ? 'working_mode' : 'idle'}
+                            mood={
+                              isStreaming || hasDraftText ? 'working_mode' : 'relaxed_mode'
+                            }
                             size={240}
                             className="fairy-eye-hero"
                           />
