@@ -94,8 +94,10 @@ import {
 } from './artifactPanelChrome';
 import { CoworkUiEvent } from './constants';
 import CoworkPromptInput, { type CoworkPromptInputRef } from './CoworkPromptInput';
-import FairyEye from '../common/FairyEye';
 import '../common/fairyEye.css';
+import FairyEyeDock from '../common/FairyEyeDock';
+import FairyBackdrop from '../common/FairyBackdrop';
+import '../common/fairyBackdrop.css';
 import CoworkSessionDetail from './CoworkSessionDetail';
 import {
   buildCoworkStartPlan,
@@ -1121,7 +1123,16 @@ const CoworkView: React.FC<CoworkViewProps> = ({
           ? SkinBackdropVariant.Conversation
           : SkinBackdropVariant.Home}
       />
+      {/* 首页蓝色径向渐变背景，取代单调的纯黑；会话开始后自动隐藏 */}
+      <FairyBackdrop visible={!shouldPresentConversation} />
       <SkinAmbientEffects visible={!shouldPresentConversation} />
+
+      {/* 眼睛停靠层：两种视图共用同一个节点，靠改定位/尺寸让它在大眼与
+          输入框左侧的小眼之间平滑移动，而不是各自的节点各自出现 */}
+      <FairyEyeDock
+        docked={shouldPresentConversation}
+        mood={isStreaming || hasDraftText ? 'working_mode' : 'relaxed_mode'}
+      />
 
       {currentSession ? (
         <div className="relative z-10 flex-1 flex flex-col h-full">
@@ -1200,19 +1211,13 @@ const CoworkView: React.FC<CoworkViewProps> = ({
                       </div>
                     ) : (
                       <>
-                        {/* 首页大眼徽：替换掉原来的标题与快捷入口卡片 */}
+                        {/* 眼睛已提到根层级的 FairyEyeDock 统一管理，
+                            这里只保留一块与眼睛等高的占位，维持原有布局重心 */}
                         <div
                           data-skin-home-copy="true"
-                          className={`${COWORK_DETAIL_CONTENT_CLASS} flex flex-1 items-center justify-center animate-fade-in-up`}
-                          style={{ animationDelay: '40ms', animationFillMode: 'both' }}
+                          className={`${COWORK_DETAIL_CONTENT_CLASS} flex flex-1 items-center justify-center`}
                         >
-                          <FairyEye
-                            mood={
-                              isStreaming || hasDraftText ? 'working_mode' : 'relaxed_mode'
-                            }
-                            size={240}
-                            className="fairy-eye-hero"
-                          />
+                          <div className="fairy-eye-hero-slot" aria-hidden="true" />
                           <CreditsResetCampaignFloat />
                         </div>
                       </>

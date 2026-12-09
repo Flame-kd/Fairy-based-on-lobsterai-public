@@ -1,0 +1,145 @@
+/**
+ * Fairy 首页背景
+ *
+ * 以眼睛所在位置为光源中心的蓝色径向渐变，替代原本单调的纯黑背景。
+ * 颜色取自 fairy 主题的 accent 体系：
+ *   #57e8ff  青蓝（primary）
+ *   #3145d6  深蓝（accent）
+ *   #1a2a6e  暗蓝（自定，介于 accent 与 background 之间）
+ *   #060b16  底色（background）
+ *
+ * 所有层都是 position:absolute + inset:0，靠 z-index 与外层容器的层叠
+ * 关系工作，不依赖任何宿主 DOM 结构。
+ */
+
+/* ── 主光源 ─────────────────────────────────────────
+   紧贴眼睛的一圈青蓝辉光。用 ellipse 而不是 circle，
+   因为窗口是横向的，椭圆能让光晕更自然地铺开。 */
+.fairy-backdrop-core {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 52% 46% at 50% 38%,
+    rgba(87, 232, 255, 0.18) 0%,
+    rgba(72, 150, 245, 0.13) 26%,
+    rgba(49, 69, 214, 0.1) 46%,
+    rgba(26, 42, 110, 0.06) 68%,
+    transparent 100%
+  );
+  animation: fairy-backdrop-pulse 9s ease-in-out infinite;
+}
+
+/* ── 次级扩散 ───────────────────────────────────────
+   范围更大的深蓝过渡，负责把中心光源和外围底色接上，
+   避免出现生硬的色带边界。 */
+.fairy-backdrop-halo {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 88% 78% at 50% 40%,
+    rgba(49, 69, 214, 0.16) 0%,
+    rgba(35, 51, 160, 0.12) 38%,
+    rgba(20, 32, 90, 0.08) 62%,
+    transparent 88%
+  );
+}
+
+/* ── 漂移辉光 ───────────────────────────────────────
+   两块模糊的色斑缓慢移动，给静态渐变增加呼吸感。
+   用 filter: blur 把边缘化开，避免看出圆形边界。
+   动画周期刻意设得很长（28s / 34s），慢到几乎察觉不到在动，
+   只在长时间注视时能感觉到背景是活的。 */
+.fairy-backdrop-drift {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  filter: blur(70px);
+  will-change: transform, opacity;
+}
+
+.fairy-backdrop-drift-a {
+  width: 46vw;
+  height: 46vw;
+  left: 6%;
+  top: 4%;
+  background: radial-gradient(
+    circle,
+    rgba(87, 232, 255, 0.13) 0%,
+    rgba(64, 140, 230, 0.06) 45%,
+    transparent 72%
+  );
+  animation: fairy-backdrop-float-a 28s ease-in-out infinite;
+}
+
+.fairy-backdrop-drift-b {
+  width: 54vw;
+  height: 54vw;
+  right: 2%;
+  bottom: -8%;
+  background: radial-gradient(
+    circle,
+    rgba(49, 69, 214, 0.16) 0%,
+    rgba(38, 52, 170, 0.07) 48%,
+    transparent 74%
+  );
+  animation: fairy-backdrop-float-b 34s ease-in-out infinite;
+}
+
+/* ── 扫描纹理 ───────────────────────────────────────
+   1px 间隔的极淡横线，模仿老式显示器的行扫描。
+   透明度压到 0.028，正常观看几乎看不到，
+   只是在纯色区域里消除「塑料感」。 */
+.fairy-backdrop-scanlines {
+  position: absolute;
+  inset: 0;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(140, 220, 255, 0.05) 0px,
+    rgba(140, 220, 255, 0.05) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  opacity: 0.55;
+  mix-blend-mode: screen;
+}
+
+/* ── 四角压暗 ───────────────────────────────────────
+   把视线收拢到中心的眼睛上。省略中间，只在四角加深。 */
+.fairy-backdrop-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 78% 72% at 50% 42%,
+    transparent 42%,
+    rgba(4, 8, 15, 0.34) 76%,
+    rgba(3, 6, 12, 0.58) 100%
+  );
+}
+
+/* ── 关键帧 ─────────────────────────────────────── */
+
+/* 主光源缓慢明暗呼吸，周期与眼睛的呼吸错开，避免同步显得机械 */
+@keyframes fairy-backdrop-pulse {
+  0%, 100% { opacity: 0.82; }
+  50% { opacity: 1; }
+}
+
+@keyframes fairy-backdrop-float-a {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(4%, 6%) scale(1.08); }
+  66% { transform: translate(-3%, 3%) scale(0.95); }
+}
+
+@keyframes fairy-backdrop-float-b {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  40% { transform: translate(-5%, -4%) scale(1.06); }
+  75% { transform: translate(3%, -6%) scale(0.97); }
+}
+
+/* 开「减少动态效果」时全部定格，只保留静态渐变 */
+@media (prefers-reduced-motion: reduce) {
+  .fairy-backdrop-core,
+  .fairy-backdrop-drift {
+    animation: none !important;
+  }
+}

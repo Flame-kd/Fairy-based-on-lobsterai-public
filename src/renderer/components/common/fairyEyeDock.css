@@ -1,0 +1,126 @@
+/**
+ * Fairy 眼睛停靠层
+ *
+ * 眼睛在首页与会话视图之间移动：
+ *   首页 → 大（240px），水平居中，位于输入框上方的内容空白区
+ *   会话 → 小（76px），停在输入框左侧空白处，与输入框垂直居中
+ *
+ * 定位原理：
+ * 输入框宽度上限 760px 且水平居中（见 COWORK_DETAIL_CONTENT_CLASS），
+ * 因此容器左右各留出 (100% - 760px) / 2 的空白。
+ * 眼睛停在左侧空白的中间位置，用 calc 算出。
+ * 用 clamp 兜底，窄窗口时不会算到可视区外。
+ *
+ * 过渡靠 transition 插值 width/height/transform，两态共用同一个 DOM 节点，
+ * 所以是真正的连续移动，而不是消失再出现。
+ */
+
+.fairy-eye-dock-anchor {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  /* 用 translate 定位锚点本身，transform 由状态规则覆盖 */
+  transition:
+    transform 620ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 320ms ease;
+  will-change: transform;
+}
+
+.fairy-eye-dock {
+  /* 尺寸由组件的 size 属性写成内联 style，
+     CSS 只负责过渡与滤镜，不重复声明 width/height，
+     否则会和内联值冲突，过渡也不会生效 */
+  transition:
+    filter 620ms ease;
+  margin: 0 auto;
+}
+
+/* ── 首页占位 ───────────────────────────────────────
+   眼睛本体已提到根层级的停靠层，首页内容区里只留一块等大的透明占位，
+   让输入框上方的留白高度、内容区滚动位置保持原样。 */
+.fairy-eye-hero-slot {
+  width: 240px;
+  height: 240px;
+  flex-shrink: 0;
+}
+
+/* 窗口偏窄时等比收缩，避免压住上方内容 */
+@media (max-height: 760px) {
+  .fairy-eye-hero-slot {
+    width: 172px;
+    height: 172px;
+  }
+}
+
+@media (max-height: 640px) {
+  .fairy-eye-hero-slot {
+    width: 132px;
+    height: 132px;
+  }
+}
+
+/* ── 首页态：大眼居中 ───────────────────────────────
+   位于容器垂直方向略偏上的位置，与输入框上方的空白区对齐。
+   这里用 44% 而不是 50%，因为输入框占掉底部约 120px，
+   视觉重心需要相应上移。 */
+[data-fairy-eye-dock='hero'] .fairy-eye-dock-anchor {
+  /* 显式回到顶部 50% 定位：从 docked 切回时，
+     如果不重置 top/bottom，锚点会留在底部，眼睛从下往上飞 */
+  top: 50%;
+  bottom: auto;
+  transform: translate(-50%, -50%) translateY(-6vh);
+}
+
+[data-fairy-eye-dock='hero'] .fairy-eye-dock {
+  filter: drop-shadow(0 0 60px rgba(52, 96, 240, 0.55));
+}
+
+/* ── 会话态：缩小停到输入框左上方 ───────────────────
+   位置全部用视口比例表达，窗口缩放时保持相对位置不变，
+   而不是靠绝对像素硬顶（那样换个窗口尺寸就错位）。
+
+   垂直：眼睛中心放在视口高度的 40% 处，在输入框上方、
+   标题区之下，不会压住对话内容。
+
+   水平：贴住视口左边缘。这里用 `calc(50vw - Npx)` 直接算出
+   「离左边缘多远」，N 就是眼睛中心到左边缘的距离。
+   用 clamp 兜底：窗口再窄也至少留 56px（不贴边），
+   再宽也不会超过 14vw（不飘离左侧）。 */
+[data-fairy-eye-dock='docked'] .fairy-eye-dock-anchor {
+  top: 40%;
+  bottom: auto;
+  /* 锚点本来就在 left:50%（即视口中心），
+     要把它挪到离左边缘 N 处，位移量就是「半个视口 - N」。
+     这里 N 用 clamp 控制：窄屏留 72px 不贴边，
+     宽屏最多推到 200px，保持明显的左靠但不离开边缘太远。 */
+  transform: translate(-50%, -50%)
+    translateX(calc(-1 * (50vw - clamp(72px, 12vw, 200px))));
+}
+
+[data-fairy-eye-dock='docked'] .fairy-eye-dock {
+  filter: drop-shadow(0 0 26px rgba(52, 96, 240, 0.42));
+}
+
+/* 会话态下眼睛拦不到鼠标，避免挡住输入框上方的交互 */
+[data-fairy-eye-dock='docked'] {
+  pointer-events: none;
+}
+
+/* 窗口过窄时输入框几乎占满宽度，左侧空间不足。
+   这时的做法不是继续往左硬挤（会贴边或被裁），
+   而是把眼睛抬到内容上方，横向保持在偏左 1/4 处，
+   避开标题与输入框，依然可见。 */
+@media (max-width: 900px) {
+  [data-fairy-eye-dock='docked'] .fairy-eye-dock-anchor {
+    top: 22%;
+    transform: translate(-50%, -50%) translateX(calc(-1 * (50vw - 88px)));
+  }
+}
+
+/* 开「减少动态效果」时不做位移动画，直接切换 */
+@media (prefers-reduced-motion: reduce) {
+  .fairy-eye-dock-anchor,
+  .fairy-eye-dock {
+    transition: none !important;
+  }
+}
