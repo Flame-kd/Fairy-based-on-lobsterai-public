@@ -73,12 +73,10 @@ import ImageStudioHost from '../artifacts/imageEditor/ImageStudioHost';
 import CreditsResetCampaignFloat from '../CreditsResetCampaignFloat';
 import { DailyCheckInHeaderEntry } from '../DailyCheckInActivity';
 import HomeCreditsBadge from '../HomeCreditsBadge';
-import HomeShowcaseHub from '../homeShowcase/HomeShowcaseHub';
 import ComposeIcon from '../icons/ComposeIcon';
 import SidebarToggleIcon from '../icons/SidebarToggleIcon';
 import { ModelAccessPromptKind, ModelAccessPromptModal } from '../ModelSelector';
 import type { SettingsOpenOptions } from '../Settings';
-import HomeSkinEmblem from '../skin/HomeSkinEmblem';
 import SkinAmbientEffects from '../skin/SkinAmbientEffects';
 import SkinBackdrop, { SkinBackdropVariant } from '../skin/SkinBackdrop';
 import {
@@ -1170,37 +1168,16 @@ const CoworkView: React.FC<CoworkViewProps> = ({
                       </div>
                     ) : (
                       <>
-                        <div data-skin-home-copy="true" className={`${COWORK_DETAIL_CONTENT_CLASS} text-center`}>
-                          <HomeSkinEmblem
-                            onlyWhenCustom
-                            className="mx-auto mb-4 h-12 w-12 animate-fade-in-up"
-                          />
-                          <h2
-                            className={`font-medium leading-[1.3] tracking-[-0.015em] text-foreground transition-all duration-200 animate-fade-in-up ${
-                              selectedActionId ? 'text-[22px] sm:text-[24px]' : 'text-[30px] sm:text-[32px]'
-                            }`}
-                            style={{
-                              fontFamily: HOME_HEADLINE_FONT_FAMILY,
-                              fontFeatureSettings: '"palt" 1',
-                              animationDelay: '40ms',
-                              animationFillMode: 'both',
-                            }}
-                          >
-                            {i18nService.t('coworkHomeHeadline')}
-                          </h2>
-                        </div>
-
+                        {/* 首页大眼徽：替换掉原来的标题与快捷入口卡片 */}
                         <div
-                          className={`relative z-0 flex flex-col items-center animate-fade-in-up ${selectedActionId ? 'mt-5' : 'mt-8'} ${COWORK_DETAIL_CONTENT_CLASS}`}
-                          style={{ animationDelay: '100ms', animationFillMode: 'both' }}
+                          data-skin-home-copy="true"
+                          className={`${COWORK_DETAIL_CONTENT_CLASS} flex flex-1 items-center justify-center animate-fade-in-up`}
+                          style={{ animationDelay: '40ms', animationFillMode: 'both' }}
                         >
-                          <HomeShowcaseHub
-                            selectedCategoryId={selectedActionId}
-                            onCategorySelect={handleHomeCategorySelect}
-                            onDraftReady={prompt => {
-                              promptInputRef.current?.setValue(prompt, 'template');
-                              promptInputRef.current?.focus();
-                            }}
+                          <FairyEye
+                            mood={isStreaming ? 'working' : 'idle'}
+                            size={240}
+                            className="fairy-eye-hero"
                           />
                           <CreditsResetCampaignFloat />
                         </div>
@@ -1241,12 +1218,6 @@ const CoworkView: React.FC<CoworkViewProps> = ({
                     </button>
                   )}
                   <div className={COWORK_DETAIL_CONTENT_CLASS}>
-                    {/* Fairy Ⅲ 眼睛徽标：贴输入框左缘外侧 */}
-                    <FairyEye
-                      mood={isStreaming ? 'working' : 'idle'}
-                      size={56}
-                      className="fairy-eye-dock"
-                    />
                     <CoworkPromptInput
                       ref={promptInputRef}
                       onSubmit={handleStartSession}

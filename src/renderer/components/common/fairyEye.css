@@ -228,22 +228,34 @@
   100% { transform: translateY(100%); }
 }
 
-/* ── 输入框左侧停靠位 ───────────────────────────────
-   输入内容列是 max-w-[760px] 居中，眼睛贴在它左缘外侧的空白通道里。
-   用 fixed 锚定视口，避免受父级 overflow / position 影响：
-   内容列中心 = 50vw，左缘 = 50vw - 380px，眼睛落在左缘再往左 76px。 */
-.fairy-eye-dock {
-  position: fixed;
-  left: calc(50vw - 380px - 76px);
-  bottom: 132px;
-  z-index: 40;
-  pointer-events: auto;
+/* ── 首页大眼徽 ─────────────────────────────────────
+   取代原来的「我能为你做什么？」标题与快捷入口卡片，
+   位于输入框上方的空白区域正中。 */
+.fairy-eye-hero {
+  margin: 0 auto;
+  filter: drop-shadow(0 0 60px rgba(52, 96, 240, 0.55));
 }
 
-/* 窗口偏窄时，通道消失，眼睛收回隐藏，避免压住输入框 */
-@media (max-width: 1100px) {
-  .fairy-eye-dock {
-    display: none;
+.fairy-eye-hero .fz3-eye-halo {
+  inset: -14%;
+  background: radial-gradient(
+    circle,
+    rgba(87, 232, 255, 0.22) 0%,
+    rgba(49, 69, 214, 0.12) 42%,
+    transparent 68%
+  );
+}
+
+/* 窗口偏窄时等比收缩，避免压住上方内容 */
+@media (max-height: 760px) {
+  .fairy-eye-hero {
+    transform: scale(0.72);
+  }
+}
+
+@media (max-height: 640px) {
+  .fairy-eye-hero {
+    transform: scale(0.55);
   }
 }
 
