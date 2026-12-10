@@ -85,3 +85,5 @@ _eye-icon*.ico
 # 避免误杀已安装的 LobsterAI），必须纳入版本控制，不要在这里忽略它。
 # 改造过程中的临时备份
 *.bak
+# 开发运行时数据（由 LobsterAI-Dev.bat 放在仓库根目录下）
+.LobsterAI-Dev-Data/

@@ -1,6 +1,6 @@
 @echo off
 setlocal enabledelayedexpansion
-cd /d E:\Fairy_lobsterai
+cd /d "%~dp0"
 
 :: Subcommands:
 ::   LobsterAI-Dev.bat           launch (Vite + Electron)
@@ -117,8 +117,10 @@ call "%~f0" stop >nul 2>&1
 echo         done
 
 echo  [2/4] Starting Vite dev server...
-set PATH=C:\Users\JJJ\AppData\Roaming\LobsterAI\cowork\bin;%PATH%
-set LOBSTERAI_ELECTRON_PATH=D:\Lobster_AI_life\LobsterAI\LobsterAI.exe
+:: An installed LobsterAI puts its own node.exe wrapper on PATH, and Electron's argv
+:: then leaks into child processes. Keep a real Node ahead of it when one is detectable.
+if exist "E:\Nodejs_exe_packager\node.exe" set PATH=E:\Nodejs_exe_packager;%PATH%
+if not defined LOBSTERAI_ELECTRON_PATH if exist "D:\Lobster_AI_life\LobsterAI\LobsterAI.exe" set LOBSTERAI_ELECTRON_PATH=D:\Lobster_AI_life\LobsterAI\LobsterAI.exe
 
 powershell -NoProfile -Command "$c=New-Object Net.Sockets.TcpClient; try{$c.Connect('127.0.0.1',!DEV_PORT!); $c.Close(); exit 0}catch{exit 1}" >nul 2>&1
 if not errorlevel 1 (
@@ -141,7 +143,7 @@ goto WAIT_VITE
 
 :VITE_FAIL
 :: Nothing is visible when the launcher is hidden, so a failure must announce itself.
-call :SHOW_ERROR "Vite failed to start on port !DEV_PORT!. See log: E:\Fairy_lobsterai\_vite-run.log"
+call :SHOW_ERROR "Vite failed to start on port !DEV_PORT!. See log: %CD%\_vite-run.log"
 exit /b 1
 
 :VITE_OK
@@ -151,9 +153,9 @@ echo  [3/4] Starting Electron app...
 set ELECTRON_RUN_AS_NODE=
 set ELECTRON_START_URL=http://localhost:!DEV_PORT!
 set NODE_ENV=development
-set LOBSTERAI_DEV_USER_DATA_DIR=E:\LobsterAI-Dev-Data
+set LOBSTERAI_DEV_USER_DATA_DIR=%~dp0.LobsterAI-Dev-Data
 
-start "Fairy" "E:\Fairy_lobsterai\node_modules\electron\dist\electron.exe" .
+start "Fairy" "%CD%\node_modules\electron\dist\electron.exe" .
 
 echo         started
 echo  [4/4] Watching the app; Vite stops when it exits...

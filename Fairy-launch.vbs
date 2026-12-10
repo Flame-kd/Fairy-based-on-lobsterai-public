@@ -17,12 +17,14 @@
 
 Option Explicit
 
-Dim shell, fso, launcher, command
+Dim shell, fso, launcher, command, here
 
 Set shell = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 
-launcher = "E:\Fairy_lobsterai\LobsterAI-Dev.bat"
+' Resolve the launcher next to this file so the repo works from any clone path.
+here = fso.GetParentFolderName(WScript.ScriptFullName)
+launcher = fso.BuildPath(here, "LobsterAI-Dev.bat")
 
 If Not fso.FileExists(launcher) Then
   MsgBox "Launcher not found:" & vbCrLf & launcher, vbCritical + vbOKOnly, "Fairy"
