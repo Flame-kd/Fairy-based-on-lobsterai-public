@@ -274,6 +274,12 @@ export default defineConfig(({ command }) => {
         // Main and preload have separate Rollup watchers. Their edits must not navigate the renderer.
         path.resolve(__dirname, 'src/main'),
         '**/dist-electron/**',
+        // The dev launcher is a .bat file. Running it through PowerShell (or a tool that
+        // re-invokes it) leaves transient *.tmpdir/LobsterAI-Dev.bat.tmp siblings that are
+        // locked while in use; watching them throws EBUSY and kills the dev server.
+        '**/*.tmpdir/**',
+        '**/*.bat.tmp',
+        '**/_vite-run.log',
       ],
     },
   },

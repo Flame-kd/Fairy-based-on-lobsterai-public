@@ -1,0 +1,202 @@
+@echo off
+setlocal enabledelayedexpansion
+cd /d E:\Fairy_lobsterai
+
+:: Subcommands:
+::   LobsterAI-Dev.bat           launch (Vite + Electron)
+::   LobsterAI-Dev.bat stop      stop (Electron first, then Vite)
+::   LobsterAI-Dev.bat restart   stop then launch
+::
+:: The dev server stays on its own port because an installed LobsterAI may already occupy
+:: 5175. The port doubles as the identity of this dev server's process: the launcher points
+:: NODE at the installed LobsterAI.exe, so the process is named LobsterAI.exe and its command
+:: line holds a relative script path, leaving the port as the only reliable marker.
+::
+:: Stop order matters: end the Electron main process first so it can shut down cleanly
+:: and take its DSH child processes with it, then kill the dev Vite server.
+
+set "DEV_PORT=5176"
+
+if /I "%~1"=="stop"      goto STOP
+if /I "%~1"=="stop_vite" goto STOP_VITE
+if /I "%~1"=="restart"   goto RESTART
+goto START
+
+:: ---- stop ----------------------------------------------------------
+:STOP
+echo.
+echo  ================================================
+echo   LobsterAI Dev Stopper
+echo  ================================================
+echo.
+
+echo  [1/3] Stopping Electron...
+:: The dev build runs from this folder's node_modules; an installed LobsterAI does not.
+set "ELEC_FOUND="
+for /f "tokens=2 delims=," %%p in ('tasklist /FI "IMAGENAME eq electron.exe" /FO CSV /NH 2^>nul') do (
+  set "ELEC_FOUND=1"
+  taskkill /F /PID %%~p >nul 2>&1
+)
+if defined ELEC_FOUND (
+  echo         killed
+) else (
+  echo         none running
+)
+
+:: Wait until electron.exe is really gone (max 15s) before touching Vite.
+set /a ELEC_WAIT=0
+:WAIT_ELEC
+tasklist /FI "IMAGENAME eq electron.exe" /NH 2>nul | findstr /I "electron.exe" >nul
+if errorlevel 1 goto ELEC_GONE
+timeout /t 1 /nobreak >nul
+set /a ELEC_WAIT+=1
+if !ELEC_WAIT! geq 15 (
+  echo         [WARN] electron.exe still alive after 15s, continuing
+  goto ELEC_GONE
+)
+goto WAIT_ELEC
+
+:ELEC_GONE
+echo         Electron gone
+
+echo  [2/3] Stopping this folder's Vite server...
+:: Match on the dev port. The launcher points NODE at the installed LobsterAI.exe, so the
+:: dev server runs as LobsterAI.exe with a relative script path, which means neither the
+:: image name nor the project folder identifies it. Port !DEV_PORT! is reserved for this
+:: dev build, so an installed LobsterAI is never touched.
+set "VITE_FOUND="
+for /f "usebackq tokens=1" %%p in (`powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*vite*--port !DEV_PORT!*' } | ForEach-Object { $_.ProcessId }" 2^>nul`) do (
+  set "VITE_FOUND=1"
+  taskkill /F /PID %%p >nul 2>&1
+)
+if defined VITE_FOUND (
+  echo         killed
+) else (
+  echo         none running
+)
+
+echo  [3/3] Verifying Vite is gone...
+set /a PORT_WAIT=0
+:WAIT_PORT
+powershell -NoProfile -Command "if (Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*vite*--port !DEV_PORT!*' }) { exit 1 } else { exit 0 }" >nul 2>&1
+if not errorlevel 1 goto PORT_FREE
+timeout /t 1 /nobreak >nul
+set /a PORT_WAIT+=1
+if !PORT_WAIT! geq 10 (
+  echo         [WARN] Vite still alive
+  goto PORT_FREE
+)
+goto WAIT_PORT
+
+:PORT_FREE
+echo         Vite gone
+echo.
+echo  ================================================
+echo   Stopped. Safe to close this window.
+echo  ================================================
+echo.
+exit /b 0
+
+:: ---- restart -------------------------------------------------------
+:RESTART
+call "%~f0" stop
+timeout /t 2 /nobreak >nul
+goto START
+
+:: ---- start ---------------------------------------------------------
+:START
+title LobsterAI Dev Launcher
+
+echo.
+echo  ================================================
+echo    LobsterAI Dev Launcher
+echo  ================================================
+echo.
+
+echo  [1/4] Cleaning old processes...
+call "%~f0" stop >nul 2>&1
+echo         done
+
+echo  [2/4] Starting Vite dev server...
+set PATH=C:\Users\JJJ\AppData\Roaming\LobsterAI\cowork\bin;%PATH%
+set LOBSTERAI_ELECTRON_PATH=D:\Lobster_AI_life\LobsterAI\LobsterAI.exe
+
+:: DEV_PORT is set once at the top. It may be taken by an installed LobsterAI, so the port
+:: is probed here only to report it; --strictPort then fails loudly instead of drifting.
+powershell -NoProfile -Command "$c=New-Object Net.Sockets.TcpClient; try{$c.Connect('127.0.0.1',!DEV_PORT!); $c.Close(); exit 0}catch{exit 1}" >nul 2>&1
+if not errorlevel 1 (
+  echo         [WARN] port !DEV_PORT! already in use, Vite may fail
+)
+
+start "Vite Server" /min cmd /c "node node_modules\vite\bin\vite.js --port !DEV_PORT! --strictPort > _vite-run.log 2>&1"
+
+echo         waiting for Vite...
+set /a WAIT=0
+:WAIT_VITE
+timeout /t 2 /nobreak >nul
+set /a WAIT+=2
+powershell -NoProfile -Command "$c=New-Object Net.Sockets.TcpClient; try{$c.Connect('127.0.0.1',!DEV_PORT!); exit 0}catch{exit 1}" >nul 2>&1
+if not errorlevel 1 goto VITE_OK
+if !WAIT! geq 120 goto VITE_FAIL
+goto WAIT_VITE
+
+:VITE_FAIL
+echo.
+echo  [ERROR] Vite failed to start on port !DEV_PORT!. See _vite-run.log
+echo.
+pause
+exit /b 1
+
+:VITE_OK
+echo         Vite ready on port !DEV_PORT! after !WAIT!s
+
+echo  [3/4] Starting Electron app...
+set ELECTRON_RUN_AS_NODE=
+set ELECTRON_START_URL=http://localhost:!DEV_PORT!
+set NODE_ENV=development
+set LOBSTERAI_DEV_USER_DATA_DIR=E:\LobsterAI-Dev-Data
+
+start "Fairy" "E:\Fairy_lobsterai\node_modules\electron\dist\electron.exe" .
+
+echo         started
+echo  [4/4] Watching the app; Vite stops when it exits...
+echo.
+echo  ================================================
+echo   Leave this window open while using Fairy.
+echo   Closing it also stops the app.
+echo  ================================================
+echo.
+
+:: Poll for the app process instead of using start /wait: Electron keeps helper processes
+:: alive briefly after the window closes, and /wait does not reliably return for a tray app.
+:WAIT_APP
+timeout /t 2 /nobreak >nul
+tasklist /FI "IMAGENAME eq electron.exe" /NH 2>nul | findstr /I "electron.exe" >nul
+if not errorlevel 1 goto WAIT_APP
+
+echo.
+echo  App closed. Stopping Vite dev server...
+call "%~f0" stop_vite
+echo.
+echo  ================================================
+echo   Everything stopped. Safe to close this window.
+echo  ================================================
+echo.
+timeout /t 3 >nul
+exit /b 0
+
+:: ---- stop_vite ------------------------------------------------------
+:: Stops only this project's dev server, matched on its reserved port, so an installed
+:: LobsterAI that happens to run Vite is never touched.
+:STOP_VITE
+set "VITE_FOUND="
+for /f "usebackq tokens=1" %%p in (`powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*vite*--port !DEV_PORT!*' } | ForEach-Object { $_.ProcessId }" 2^>nul`) do (
+  set "VITE_FOUND=1"
+  taskkill /F /PID %%p >nul 2>&1
+)
+if defined VITE_FOUND (
+  echo         Vite stopped
+) else (
+  echo         Vite not running
+)
+exit /b 0

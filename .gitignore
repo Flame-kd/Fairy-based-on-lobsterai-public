@@ -81,6 +81,7 @@ _eye-icon*.ico
 # 启动脚本
 /1-*.bat
 /2-*.bat
-/LobsterAI-Dev.bat
+# LobsterAI-Dev.bat 是项目的实际启动器（固定 5176 端口、退出时清理 Vite、
+# 避免误杀已安装的 LobsterAI），必须纳入版本控制，不要在这里忽略它。
 # 改造过程中的临时备份
 *.bak
