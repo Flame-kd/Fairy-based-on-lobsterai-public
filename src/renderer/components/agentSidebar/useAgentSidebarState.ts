@@ -1,3 +1,4 @@
+import { AgentId } from '@shared/agent';
 import { AgentSource } from '@shared/agent/constants';
 import { expertReminderRevision } from '@shared/agent/presets';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -406,7 +407,11 @@ export const useAgentSidebarState = () => {
   }, [agents, revisions]);
 
   const sortedEnabledAgents = useMemo(() => {
-    return sortAgentSidebarAgents(enabledAgents);
+    // Everything downstream (sidebar nodes, shortcut rotation, task loading) is derived
+    // from this list, so filtering here hides the main agent everywhere at once.
+    // Deleting it is not an option: AgentId.Main is the hard-coded fallback in ownership,
+    // session resolution and startup code, and removing the row breaks those paths.
+    return sortAgentSidebarAgents(enabledAgents.filter(agent => agent.id !== AgentId.Main));
   }, [enabledAgents]);
 
   const completedUnreadSessionIdSet = useMemo(

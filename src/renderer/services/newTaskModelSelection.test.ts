@@ -28,7 +28,7 @@ function snapshot(selected: Model = plan): Pick<RootState, 'model' | 'agent'> {
     },
     agent: {
       expertRevisions: {},
-      currentAgentId: AgentId.Main, loading: false, sidebarRevealAgentId: null,
+      currentAgentId: AgentId.Main, startupAgentResolved: true, loading: false, sidebarRevealAgentId: null,
       agents: [{
         id: AgentId.Main, name: 'Main', description: '', icon: '', model: toOpenClawModelRef(selected),
         thinkingLevel: ModelThinkingLevel.Off, workingDirectory: '', enabled: true, pinned: false,

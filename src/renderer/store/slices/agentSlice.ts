@@ -35,6 +35,8 @@ interface AgentState {
   agents: AgentSummary[];
   expertRevisions: Record<string, number>;
   currentAgentId: string;
+  /** True once the first agent list load has chosen the startup agent. */
+  startupAgentResolved: boolean;
   loading: boolean;
   sidebarRevealAgentId: string | null;
 }
@@ -43,8 +45,26 @@ const initialState: AgentState = {
   agents: [],
   expertRevisions: {},
   currentAgentId: AgentId.Main,
+  startupAgentResolved: false,
   loading: false,
   sidebarRevealAgentId: null,
+};
+
+/**
+ * Agent selected when the app opens with no prior selection.
+ *
+ * The main agent id is a fixed constant, so the startup selection always fell back to it.
+ * Resolving by name keeps this working when the agent is recreated and gets a new id.
+ * The sidebar hides AgentId.Main, so falling back to it would open on an agent that is not
+ * visible anywhere; when no named agent matches, pick the first agent the sidebar shows.
+ * AgentId.Main stays the last resort for an empty or fully disabled list.
+ */
+const PREFERRED_STARTUP_AGENT_NAME = 'Fairy';
+const resolveStartupAgentId = (agents: AgentSummary[]): string => {
+  const named = agents.find(agent => agent.enabled
+    && agent.name.trim().toLowerCase() === PREFERRED_STARTUP_AGENT_NAME.toLowerCase());
+  if (named) return named.id;
+  return agents.find(agent => agent.enabled && agent.id !== AgentId.Main)?.id ?? AgentId.Main;
 };
 
 const agentSlice = createSlice({
@@ -57,8 +77,14 @@ const agentSlice = createSlice({
 
     setAgents(state, action: PayloadAction<AgentSummary[]>) {
       state.agents = action.payload;
-      if (!state.agents.some(agent => agent.id === state.currentAgentId)) {
-        state.currentAgentId = AgentId.Main;
+      // Only the first successful load picks the startup agent. Comparing currentAgentId
+      // against the bootstrap value cannot express this: deliberately selecting the main
+      // agent also makes them equal, and the next list refresh would drag the user back.
+      if (!state.startupAgentResolved && state.agents.length > 0) {
+        state.startupAgentResolved = true;
+        state.currentAgentId = resolveStartupAgentId(state.agents);
+      } else if (!state.agents.some(agent => agent.id === state.currentAgentId)) {
+        state.currentAgentId = resolveStartupAgentId(state.agents);
       }
     },
 
