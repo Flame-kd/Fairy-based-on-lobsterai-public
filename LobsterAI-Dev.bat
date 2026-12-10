@@ -7,6 +7,10 @@ cd /d E:\Fairy_lobsterai
 ::   LobsterAI-Dev.bat stop      stop (Electron first, then Vite)
 ::   LobsterAI-Dev.bat restart   stop then launch
 ::
+:: This file must stay ASCII-only with CRLF line endings. cmd.exe misparses LF-only
+:: files and garbles non-ASCII text, which makes the script fail with errors like
+:: "'et' is not recognized as an internal or external command".
+::
 :: The dev server stays on its own port because an installed LobsterAI may already occupy
 :: 5175. The port doubles as the identity of this dev server's process: the launcher points
 :: NODE at the installed LobsterAI.exe, so the process is named LobsterAI.exe and its command
@@ -31,7 +35,6 @@ echo  ================================================
 echo.
 
 echo  [1/3] Stopping Electron...
-:: The dev build runs from this folder's node_modules; an installed LobsterAI does not.
 set "ELEC_FOUND="
 for /f "tokens=2 delims=," %%p in ('tasklist /FI "IMAGENAME eq electron.exe" /FO CSV /NH 2^>nul') do (
   set "ELEC_FOUND=1"
@@ -60,10 +63,6 @@ goto WAIT_ELEC
 echo         Electron gone
 
 echo  [2/3] Stopping this folder's Vite server...
-:: Match on the dev port. The launcher points NODE at the installed LobsterAI.exe, so the
-:: dev server runs as LobsterAI.exe with a relative script path, which means neither the
-:: image name nor the project folder identifies it. Port !DEV_PORT! is reserved for this
-:: dev build, so an installed LobsterAI is never touched.
 set "VITE_FOUND="
 for /f "usebackq tokens=1" %%p in (`powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*vite*--port !DEV_PORT!*' } | ForEach-Object { $_.ProcessId }" 2^>nul`) do (
   set "VITE_FOUND=1"
@@ -92,7 +91,7 @@ goto WAIT_PORT
 echo         Vite gone
 echo.
 echo  ================================================
-echo   Stopped. Safe to close this window.
+echo   Stopped.
 echo  ================================================
 echo.
 exit /b 0
@@ -121,14 +120,14 @@ echo  [2/4] Starting Vite dev server...
 set PATH=C:\Users\JJJ\AppData\Roaming\LobsterAI\cowork\bin;%PATH%
 set LOBSTERAI_ELECTRON_PATH=D:\Lobster_AI_life\LobsterAI\LobsterAI.exe
 
-:: DEV_PORT is set once at the top. It may be taken by an installed LobsterAI, so the port
-:: is probed here only to report it; --strictPort then fails loudly instead of drifting.
 powershell -NoProfile -Command "$c=New-Object Net.Sockets.TcpClient; try{$c.Connect('127.0.0.1',!DEV_PORT!); $c.Close(); exit 0}catch{exit 1}" >nul 2>&1
 if not errorlevel 1 (
   echo         [WARN] port !DEV_PORT! already in use, Vite may fail
 )
 
-start "Vite Server" /min cmd /c "node node_modules\vite\bin\vite.js --port !DEV_PORT! --strictPort > _vite-run.log 2>&1"
+:: Vite runs with no console of its own: start /b keeps it attached to this (hidden)
+:: process instead of opening another window, and output still lands in _vite-run.log.
+start /b "" cmd /c "node node_modules\vite\bin\vite.js --port !DEV_PORT! --strictPort > _vite-run.log 2>&1"
 
 echo         waiting for Vite...
 set /a WAIT=0
@@ -141,10 +140,8 @@ if !WAIT! geq 120 goto VITE_FAIL
 goto WAIT_VITE
 
 :VITE_FAIL
-echo.
-echo  [ERROR] Vite failed to start on port !DEV_PORT!. See _vite-run.log
-echo.
-pause
+:: Nothing is visible when the launcher is hidden, so a failure must announce itself.
+call :SHOW_ERROR "Vite failed to start on port !DEV_PORT!. See log: E:\Fairy_lobsterai\_vite-run.log"
 exit /b 1
 
 :VITE_OK
@@ -160,12 +157,6 @@ start "Fairy" "E:\Fairy_lobsterai\node_modules\electron\dist\electron.exe" .
 
 echo         started
 echo  [4/4] Watching the app; Vite stops when it exits...
-echo.
-echo  ================================================
-echo   Leave this window open while using Fairy.
-echo   Closing it also stops the app.
-echo  ================================================
-echo.
 
 :: Poll for the app process instead of using start /wait: Electron keeps helper processes
 :: alive briefly after the window closes, and /wait does not reliably return for a tray app.
@@ -177,12 +168,7 @@ if not errorlevel 1 goto WAIT_APP
 echo.
 echo  App closed. Stopping Vite dev server...
 call "%~f0" stop_vite
-echo.
-echo  ================================================
-echo   Everything stopped. Safe to close this window.
-echo  ================================================
-echo.
-timeout /t 3 >nul
+echo  Everything stopped.
 exit /b 0
 
 :: ---- stop_vite ------------------------------------------------------
@@ -199,4 +185,10 @@ if defined VITE_FOUND (
 ) else (
   echo         Vite not running
 )
+exit /b 0
+
+:: ---- show_error -----------------------------------------------------
+:: The launcher normally runs hidden, so errors go to a message box instead of the console.
+:SHOW_ERROR
+cscript //nologo //B "%~dp0show-error.vbs" "Fairy startup failed" "%~1" >nul 2>&1
 exit /b 0
