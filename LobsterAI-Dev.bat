@@ -155,7 +155,11 @@ set ELECTRON_START_URL=http://localhost:!DEV_PORT!
 set NODE_ENV=development
 set LOBSTERAI_DEV_USER_DATA_DIR=%~dp0.LobsterAI-Dev-Data
 
-start "Fairy" "%CD%\node_modules\electron\dist\electron.exe" .
+:: Pass the dev server and profile as command-line switches as well. The switches are
+:: read straight off app.commandLine and cannot be lost the way inherited environment
+:: variables can (a hidden start or an explorer relaunch drops them, and the app then
+:: silently falls back to port 5175 and shows a black window forever).
+start "Fairy" "%CD%\node_modules\electron\dist\electron.exe" . --lobsterai-dev-start-url=http://localhost:!DEV_PORT! --lobsterai-dev-user-data-dir=%~dp0.LobsterAI-Dev-Data
 
 echo         started
 echo  [4/4] Watching the app; Vite stops when it exits...
