@@ -197,6 +197,14 @@ const INIT_REQUIRED_GATE_MAX_ATTEMPTS = 2;
 /** Defer startup update check (which may hash cached installers) past first paint and engine boot. */
 const APP_UPDATE_STARTUP_DELAY_MS = 5_000;
 
+/**
+ * Fairy is a themed fork that ships its own UI; an upstream LobsterAI release
+ * would overwrite it. Mirrors FAIRY_UPDATES_DISABLED in the main-process
+ * update coordinator so the renderer never starts a check the main process
+ * would reject anyway.
+ */
+const FAIRY_UPDATES_DISABLED = true;
+
 export const InitPassMode = {
   Startup: 'startup',
   Retry: 'retry',
@@ -1148,6 +1156,9 @@ const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    // Fairy never tracks LobsterAI releases: there is no update state to load.
+    if (FAIRY_UPDATES_DISABLED) return;
+
     let mounted = true;
 
     const loadInitialUpdateState = async () => {
@@ -1918,6 +1929,10 @@ const App: React.FC = () => {
 
   useEffect(() => {
     if (!isInitialized) return;
+
+    // Fairy does not track LobsterAI releases; the main process rejects every
+    // check anyway, so skip the polling entirely instead of calling into it.
+    if (FAIRY_UPDATES_DISABLED) return;
 
     // Enterprise mode: completely skip update detection
     if (enterpriseConfig?.disableUpdate) return;

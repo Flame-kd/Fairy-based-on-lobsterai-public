@@ -60,6 +60,15 @@ import { APP_UPDATE_READY_FILE_KEY_PREFIX, AppUpdateCoordinator } from './appUpd
 
 const READY_VERSION = '2.0.0';
 
+// Fairy ships with updates switched off. These tests exercise the upstream
+// update machinery itself, so they opt back in explicitly.
+function createCoordinator(
+  store: SqliteStore,
+  grayUpdates?: AppUpdateGrayClient,
+): AppUpdateCoordinator {
+  return new AppUpdateCoordinator(store, grayUpdates, { updatesDisabled: false });
+}
+
 function createStoreStub(): SqliteStore {
   const map = new Map<string, unknown>();
   return {
@@ -166,7 +175,7 @@ describe('AppUpdateCoordinator', () => {
 
   test.each([false, true])('gray override preserves the original request, manual=%s', async manual => {
     const f = grayFixture();
-    const coordinator = new AppUpdateCoordinator(f.store, f.gray);
+    const coordinator = createCoordinator(f.store, f.gray);
     const result = await coordinator.checkNow({ manual, userId: 'original-yid' });
     expect(result.success).toBe(true);
     expect(result.state.info?.gray).toBeDefined();
@@ -184,7 +193,7 @@ describe('AppUpdateCoordinator', () => {
   test('enterprise disableUpdate prevents both requests', async () => {
     const f = grayFixture();
     f.store.set('enterprise_config', { disableUpdate: true });
-    await new AppUpdateCoordinator(f.store, f.gray).checkNow();
+    await createCoordinator(f.store, f.gray).checkNow();
     expect(mocks.fetch).not.toHaveBeenCalled();
     expect(f.grayFetch).not.toHaveBeenCalled();
   });
@@ -192,7 +201,7 @@ describe('AppUpdateCoordinator', () => {
   test('an unavailable gray API does not break offline installation of a stable Ready package', async () => {
     const f = grayFixture();
     seedReadyFile(f.store, updatesDir, AppUpdateSource.Auto);
-    const coordinator = new AppUpdateCoordinator(f.store, f.gray);
+    const coordinator = createCoordinator(f.store, f.gray);
     mocks.fetch.mockRejectedValue(new Error('stable offline'));
     f.grayFetch.mockRejectedValue(new Error('gray offline'));
     expect((await coordinator.checkNow()).state.status).toBe(AppUpdateStatus.Ready);
@@ -203,7 +212,7 @@ describe('AppUpdateCoordinator', () => {
 
   test('a fresh manual gray check can reuse the same account auto download', async () => {
     const f = grayFixture();
-    const coordinator = new AppUpdateCoordinator(f.store, f.gray);
+    const coordinator = createCoordinator(f.store, f.gray);
     const auto = await coordinator.checkNow();
     const manual = await coordinator.checkNow({ manual: true });
     expect(manual.state.status).toBe(AppUpdateStatus.Ready);
@@ -214,7 +223,7 @@ describe('AppUpdateCoordinator', () => {
 
   test('an explicit no-match does not preserve a previous gray Ready offer', async () => {
     const f = grayFixture();
-    const coordinator = new AppUpdateCoordinator(f.store, f.gray);
+    const coordinator = createCoordinator(f.store, f.gray);
     expect((await coordinator.checkNow()).state.status).toBe(AppUpdateStatus.Ready);
     f.grayFetch.mockImplementation(async () => new Response(JSON.stringify({ code: 0, data: { updateAvailable: false } })));
     const result = await coordinator.checkNow();
@@ -226,7 +235,7 @@ describe('AppUpdateCoordinator', () => {
 
   test('gray installation needs fresh authorization while original Overmind is not called again', async () => {
     const f = grayFixture();
-    const coordinator = new AppUpdateCoordinator(f.store, f.gray);
+    const coordinator = createCoordinator(f.store, f.gray);
     await coordinator.checkNow();
     f.grayFetch.mockRejectedValue(new Error('offline'));
     const result = await coordinator.installReadyUpdate();
@@ -238,7 +247,7 @@ describe('AppUpdateCoordinator', () => {
 
   test('gray retries recheck eligibility before downloading', async () => {
     const f = grayFixture();
-    const coordinator = new AppUpdateCoordinator(f.store, f.gray);
+    const coordinator = createCoordinator(f.store, f.gray);
     await coordinator.checkNow({ manual: true });
     f.grayFetch.mockResolvedValue(new Response('{}', { status: 404 }));
     expect((await coordinator.retryDownload()).status).toBe(AppUpdateStatus.Idle);
@@ -248,9 +257,9 @@ describe('AppUpdateCoordinator', () => {
 
   test('gray cache is not restored as offline Ready after restart', async () => {
     const f = grayFixture();
-    const coordinator = new AppUpdateCoordinator(f.store, f.gray);
+    const coordinator = createCoordinator(f.store, f.gray);
     await coordinator.checkNow();
-    const restarted = new AppUpdateCoordinator(f.store, f.gray);
+    const restarted = createCoordinator(f.store, f.gray);
     expect(restarted.getState().status).toBe(AppUpdateStatus.Idle);
     expect((await restarted.installReadyUpdate()).success).toBe(false);
     expect(f.store.get(readyFileStoreKey(AppUpdateSource.Auto))).toBeUndefined();
@@ -258,7 +267,7 @@ describe('AppUpdateCoordinator', () => {
 
   test.each(['logout', 'switchAccount'] as const)('gray Ready cannot survive %s', async action => {
     const f = grayFixture();
-    const coordinator = new AppUpdateCoordinator(f.store, f.gray);
+    const coordinator = createCoordinator(f.store, f.gray);
     await coordinator.checkNow();
     f[action]();
     expect(coordinator.getState().info).toBeNull();
@@ -270,7 +279,7 @@ describe('AppUpdateCoordinator', () => {
     const f = grayFixture();
     let finish!: (value: ReturnType<typeof f.downloaded>) => void;
     mocks.downloadUpdate.mockReturnValue(new Promise(resolve => { finish = resolve; }));
-    const coordinator = new AppUpdateCoordinator(f.store, f.gray);
+    const coordinator = createCoordinator(f.store, f.gray);
     const check = coordinator.checkNow();
     await vi.waitFor(() => expect(mocks.downloadUpdate).toHaveBeenCalled());
     f.logout();
@@ -283,7 +292,7 @@ describe('AppUpdateCoordinator', () => {
 
   test('a stable release with the same version cannot reuse gray bytes by version alone', async () => {
     const f = grayFixture();
-    const coordinator = new AppUpdateCoordinator(f.store, f.gray);
+    const coordinator = createCoordinator(f.store, f.gray);
     await coordinator.checkNow();
     mocks.fetch.mockResolvedValue({ ok: true, json: async () => ({ code: 0, data: { value: {
       version: READY_VERSION, windowsX64: { url: 'https://updates.example.com/stable.exe' },
@@ -296,7 +305,7 @@ describe('AppUpdateCoordinator', () => {
 
   test('concurrent gray install clicks launch at most one installer', async () => {
     const f = grayFixture();
-    const coordinator = new AppUpdateCoordinator(f.store, f.gray);
+    const coordinator = createCoordinator(f.store, f.gray);
     await coordinator.checkNow();
     const results = await Promise.all([coordinator.installReadyUpdate(), coordinator.installReadyUpdate()]);
     expect(results.filter(result => result.success)).toHaveLength(1);
@@ -305,7 +314,7 @@ describe('AppUpdateCoordinator', () => {
 
   test.each([false, true])('a late gray hash result (%s) cannot overwrite a newer stable flow', async valid => {
     const f = grayFixture();
-    const coordinator = new AppUpdateCoordinator(f.store, f.gray);
+    const coordinator = createCoordinator(f.store, f.gray);
     await coordinator.checkNow();
     let finish!: (valid: boolean) => void;
     const internal = coordinator as unknown as { isReadyFileValid: () => Promise<boolean> };
@@ -329,7 +338,7 @@ describe('AppUpdateCoordinator', () => {
     const f = grayFixture();
     let finish!: (value: ReturnType<typeof f.downloaded>) => void;
     mocks.downloadUpdate.mockReturnValue(new Promise(resolve => { finish = resolve; }));
-    const coordinator = new AppUpdateCoordinator(f.store, f.gray);
+    const coordinator = createCoordinator(f.store, f.gray);
     const check = coordinator.checkNow();
     await vi.waitFor(() => expect(mocks.downloadUpdate).toHaveBeenCalled());
     f.grayFetch.mockResolvedValue(new Response('{}', { status: 404 }));
@@ -359,7 +368,7 @@ describe('AppUpdateCoordinator', () => {
         },
       }),
     });
-    const coordinator = new AppUpdateCoordinator(createStoreStub());
+    const coordinator = createCoordinator(createStoreStub());
 
     const result = await coordinator.checkNow({ manual: true });
 
@@ -399,7 +408,7 @@ describe('AppUpdateCoordinator', () => {
         },
       };
     });
-    const coordinator = new AppUpdateCoordinator(createStoreStub());
+    const coordinator = createCoordinator(createStoreStub());
 
     const result = await coordinator.checkNow();
 
@@ -425,7 +434,7 @@ describe('AppUpdateCoordinator', () => {
         },
       }),
     });
-    const coordinator = new AppUpdateCoordinator(createStoreStub());
+    const coordinator = createCoordinator(createStoreStub());
 
     const result = await coordinator.checkNow({ manual: true });
 
@@ -448,7 +457,7 @@ describe('AppUpdateCoordinator', () => {
     stored.info.url = 'http://downloads.example/LobsterAI.exe';
     store.set(readyFileStoreKey(AppUpdateSource.Auto), stored);
 
-    const coordinator = new AppUpdateCoordinator(store);
+    const coordinator = createCoordinator(store);
 
     expect(coordinator.getState().status).toBe(AppUpdateStatus.Idle);
     expect(store.get(readyFileStoreKey(AppUpdateSource.Auto))).toBeUndefined();
@@ -470,7 +479,7 @@ describe('AppUpdateCoordinator', () => {
     delete stored.windowsInstallerUrlPolicyReceipt;
     store.set(readyFileStoreKey(AppUpdateSource.Auto), stored);
 
-    const coordinator = new AppUpdateCoordinator(store);
+    const coordinator = createCoordinator(store);
 
     expect(coordinator.getState().status).toBe(AppUpdateStatus.Idle);
     expect(store.get(readyFileStoreKey(AppUpdateSource.Auto))).toBeUndefined();
@@ -497,7 +506,7 @@ describe('AppUpdateCoordinator', () => {
       'https://object-storage.example.org';
     store.set(readyFileStoreKey(AppUpdateSource.Auto), stored);
 
-    const coordinator = new AppUpdateCoordinator(store);
+    const coordinator = createCoordinator(store);
 
     expect(coordinator.getState().status).toBe(AppUpdateStatus.Idle);
     expect(store.get(readyFileStoreKey(AppUpdateSource.Auto))).toBeUndefined();
@@ -523,7 +532,7 @@ describe('AppUpdateCoordinator', () => {
     stored.fileHash = crypto.createHash('sha256').update(outsideBytes).digest('hex');
     store.set(readyFileStoreKey(AppUpdateSource.Auto), stored);
 
-    const coordinator = new AppUpdateCoordinator(store);
+    const coordinator = createCoordinator(store);
 
     expect(coordinator.getState().status).toBe(AppUpdateStatus.Idle);
     expect(fs.readFileSync(outsidePath, 'utf8')).toBe(outsideBytes);
@@ -562,7 +571,7 @@ describe('AppUpdateCoordinator', () => {
       },
     });
 
-    const coordinator = new AppUpdateCoordinator(store);
+    const coordinator = createCoordinator(store);
 
     expect(coordinator.getState().status).toBe(AppUpdateStatus.Idle);
     expect(fs.readFileSync(targetPath, 'utf8')).toBe(targetBytes);
@@ -573,7 +582,7 @@ describe('AppUpdateCoordinator', () => {
     Object.defineProperty(process, 'platform', { value: 'win32' });
     const store = createStoreStub();
     const filePath = seedReadyFile(store, updatesDir, AppUpdateSource.Auto);
-    const coordinator = new AppUpdateCoordinator(store);
+    const coordinator = createCoordinator(store);
     const internal = coordinator as unknown as {
       state: {
         info: AppUpdateInfo | null;
@@ -598,7 +607,7 @@ describe('AppUpdateCoordinator', () => {
   test('revalidates ready installer bytes immediately before elevation', async () => {
     const store = createStoreStub();
     const filePath = seedReadyFile(store, updatesDir, AppUpdateSource.Auto);
-    const coordinator = new AppUpdateCoordinator(store);
+    const coordinator = createCoordinator(store);
     fs.writeFileSync(filePath, 'tampered-installer-bytes');
 
     const result = await coordinator.installReadyUpdate();
@@ -628,7 +637,7 @@ describe('AppUpdateCoordinator', () => {
         },
       }),
     });
-    const coordinator = new AppUpdateCoordinator(store);
+    const coordinator = createCoordinator(store);
 
     const firstManualCheck = await coordinator.checkNow({ manual: true });
     const secondManualCheck = await coordinator.checkNow({ manual: true });
@@ -645,7 +654,7 @@ describe('AppUpdateCoordinator', () => {
   test('returns to Ready and keeps the verified installer when install fails', async () => {
     const store = createStoreStub();
     const filePath = seedReadyFile(store, updatesDir, AppUpdateSource.Auto);
-    const coordinator = new AppUpdateCoordinator(store);
+    const coordinator = createCoordinator(store);
     expect(coordinator.getState().status).toBe(AppUpdateStatus.Ready);
 
     mocks.installUpdate.mockRejectedValue(new Error('The operation was canceled by the user.'));
@@ -662,7 +671,7 @@ describe('AppUpdateCoordinator', () => {
   test('falls back to Available when the installer is gone after a failed install', async () => {
     const store = createStoreStub();
     const filePath = seedReadyFile(store, updatesDir, AppUpdateSource.Auto);
-    const coordinator = new AppUpdateCoordinator(store);
+    const coordinator = createCoordinator(store);
 
     mocks.installUpdate.mockImplementation(async () => {
       fs.unlinkSync(filePath);
@@ -681,7 +690,7 @@ describe('AppUpdateCoordinator', () => {
   test('check failure keeps a verified ready update installable', async () => {
     const store = createStoreStub();
     const filePath = seedReadyFile(store, updatesDir, AppUpdateSource.Auto);
-    const coordinator = new AppUpdateCoordinator(store);
+    const coordinator = createCoordinator(store);
     expect(coordinator.getState().status).toBe(AppUpdateStatus.Ready);
 
     mocks.fetch.mockRejectedValue(new Error('net::ERR_NETWORK_IO_SUSPENDED'));
@@ -717,7 +726,7 @@ describe('AppUpdateCoordinator', () => {
         },
       }),
     });
-    const coordinator = new AppUpdateCoordinator(store);
+    const coordinator = createCoordinator(store);
 
     const first = await coordinator.checkNow({ manual: true });
     expect(first.state.status).toBe(AppUpdateStatus.Available);
@@ -733,7 +742,7 @@ describe('AppUpdateCoordinator', () => {
   test('installReadyUpdate accepts an Error state that still has a verified installer', async () => {
     const store = createStoreStub();
     seedReadyFile(store, updatesDir, AppUpdateSource.Auto);
-    const coordinator = new AppUpdateCoordinator(store);
+    const coordinator = createCoordinator(store);
     const internal = coordinator as unknown as {
       state: { status: AppUpdateStatus; errorMessage: string | null };
     };
@@ -750,7 +759,7 @@ describe('AppUpdateCoordinator', () => {
   });
 
   test('installReadyUpdate still rejects when no verified installer exists', async () => {
-    const coordinator = new AppUpdateCoordinator(createStoreStub());
+    const coordinator = createCoordinator(createStoreStub());
 
     const result = await coordinator.installReadyUpdate();
 
@@ -762,7 +771,7 @@ describe('AppUpdateCoordinator', () => {
   test('manual check reuses an installer downloaded by the auto flow', async () => {
     const store = createStoreStub();
     const filePath = seedReadyFile(store, updatesDir, AppUpdateSource.Auto);
-    const coordinator = new AppUpdateCoordinator(store);
+    const coordinator = createCoordinator(store);
 
     mocks.fetch.mockResolvedValue({
       ok: true,
@@ -797,13 +806,13 @@ describe('AppUpdateCoordinator', () => {
   test('restores installIncomplete after an install attempt that never completed', async () => {
     const store = createStoreStub();
     seedReadyFile(store, updatesDir, AppUpdateSource.Auto);
-    const coordinator = new AppUpdateCoordinator(store);
+    const coordinator = createCoordinator(store);
     mocks.installUpdate.mockResolvedValue(undefined);
 
     const result = await coordinator.installReadyUpdate();
     expect(result.success).toBe(true);
 
-    const restored = new AppUpdateCoordinator(store);
+    const restored = createCoordinator(store);
     const state = restored.getState();
     expect(state.status).toBe(AppUpdateStatus.Ready);
     expect(state.installIncomplete).toBe(true);
@@ -812,13 +821,13 @@ describe('AppUpdateCoordinator', () => {
   test('reports a completed update once when relaunched as the attempted version', async () => {
     const store = createStoreStub();
     seedReadyFile(store, updatesDir, AppUpdateSource.Auto);
-    const coordinator = new AppUpdateCoordinator(store);
+    const coordinator = createCoordinator(store);
     mocks.installUpdate.mockResolvedValue(undefined);
     await coordinator.installReadyUpdate();
 
     // The installer finished and relaunched the app as the new version.
     mocks.getVersion.mockReturnValue(READY_VERSION);
-    const relaunched = new AppUpdateCoordinator(store);
+    const relaunched = createCoordinator(store);
 
     expect(relaunched.getState().status).toBe(AppUpdateStatus.Idle);
     expect(relaunched.consumeCompletedUpdateVersion()).toBe(READY_VERSION);
@@ -833,7 +842,7 @@ describe('AppUpdateCoordinator', () => {
     // App is already on the ready version, but no install was ever launched
     // (e.g. the user updated manually with the wizard from a browser download).
     mocks.getVersion.mockReturnValue(READY_VERSION);
-    const coordinator = new AppUpdateCoordinator(store);
+    const coordinator = createCoordinator(store);
 
     expect(coordinator.consumeCompletedUpdateVersion()).toBeNull();
   });
@@ -842,7 +851,7 @@ describe('AppUpdateCoordinator', () => {
     const store = createStoreStub();
     store.set('enterprise_config', { disableDefenderExclusion: true });
     seedReadyFile(store, updatesDir, AppUpdateSource.Auto);
-    const coordinator = new AppUpdateCoordinator(store);
+    const coordinator = createCoordinator(store);
     mocks.installUpdate.mockResolvedValue(undefined);
 
     await coordinator.installReadyUpdate();
@@ -856,7 +865,7 @@ describe('AppUpdateCoordinator', () => {
   test('does not request the Defender opt-out without enterprise config', async () => {
     const store = createStoreStub();
     seedReadyFile(store, updatesDir, AppUpdateSource.Auto);
-    const coordinator = new AppUpdateCoordinator(store);
+    const coordinator = createCoordinator(store);
     mocks.installUpdate.mockResolvedValue(undefined);
 
     await coordinator.installReadyUpdate();

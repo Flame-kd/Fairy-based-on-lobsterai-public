@@ -814,6 +814,9 @@ const ABOUT_USER_MANUAL_URL = 'https://lobsterai.youdao.com/#/docs/lobsterai_use
 const ABOUT_USER_COMMUNITY_URL = 'https://lobsterai.youdao.com/#/about';
 const ABOUT_SERVICE_TERMS_URL = 'https://c.youdao.com/dict/hardware/lobsterai/lobsterai_service.html';
 
+/** Fairy ships its own UI and does not track LobsterAI releases; see App.tsx. */
+const FAIRY_UPDATES_DISABLED = true;
+
 // MiniMax Portal OAuth constants
 const MINIMAX_OAUTH_CLIENT_ID = '78257093-7e40-4613-99e0-527b14b39113';
 const MINIMAX_OAUTH_SCOPE = 'group_id profile model.completion';
@@ -5214,7 +5217,7 @@ const Settings: React.FC<SettingsProps> = ({
                 <span className={`shrink-0 ${SETTINGS_ITEM_TITLE_TEXT} text-foreground`}>{i18nService.t('aboutVersion')}</span>
                 <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
                   <span className={`${SETTINGS_DESCRIPTION_TEXT} text-secondary`}>{appVersion}</span>
-                  {!enterpriseConfig?.disableUpdate && (
+                  {!FAIRY_UPDATES_DISABLED && !enterpriseConfig?.disableUpdate && (
                   <button
                     type="button"
                     disabled={updateCheckStatus === 'checking' || updateCheckStatus === 'downloading'}
@@ -5227,7 +5230,7 @@ const Settings: React.FC<SettingsProps> = ({
                     {updateButtonLabel}
                   </button>
                   )}
-                  {enterpriseConfig?.disableUpdate && (
+                  {!FAIRY_UPDATES_DISABLED && enterpriseConfig?.disableUpdate && (
                   <span className="text-xs text-claude-textSecondary dark:text-claude-darkTextSecondary">
                     {i18nService.t('settings.enterprise.managed')}
                   </span>

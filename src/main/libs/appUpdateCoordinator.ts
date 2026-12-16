@@ -40,6 +40,14 @@ import {
 } from './endpoints';
 import { getKeyfromAttribution } from './keyfromAttribution';
 
+/**
+ * Fairy is a fork that ships its own UI and does not track LobsterAI releases:
+ * an update from upstream would replace the Fairy front-end with the stock
+ * LobsterAI one. Disable the whole update pipeline rather than letting users
+ * dismiss prompts they should never see.
+ */
+const FAIRY_UPDATES_DISABLED = true;
+
 type ChangeLogLang = {
   title?: string;
   content?: string[];
@@ -109,6 +117,11 @@ const initialState = (): AppUpdateRuntimeState => ({
   errorMessage: null,
 });
 
+export interface AppUpdateCoordinatorOptions {
+  /** Overrides the fork-wide update switch; only tests need this. */
+  updatesDisabled?: boolean;
+}
+
 export class AppUpdateCoordinator {
   private state: AppUpdateRuntimeState = initialState();
   private readonly store: SqliteStore;
@@ -118,13 +131,26 @@ export class AppUpdateCoordinator {
   private flowSequence = 0;
   private activeFlowId = 0;
   private activeFlowSource: AppUpdateSource | null = null;
+  private readonly updatesDisabled: boolean;
 
-  constructor(store: SqliteStore, private readonly grayUpdates?: AppUpdateGrayClient) {
+  constructor(
+    store: SqliteStore,
+    private readonly grayUpdates?: AppUpdateGrayClient,
+    options?: AppUpdateCoordinatorOptions,
+  ) {
     this.store = store;
-    this.restoreStoredReadyState();
+    this.updatesDisabled = options?.updatesDisabled ?? FAIRY_UPDATES_DISABLED;
+    if (!this.updatesDisabled) {
+      this.restoreStoredReadyState();
+    }
   }
 
   getState(): AppUpdateRuntimeState {
+    // With updates disabled nothing may surface as installable, including a ready
+    // file restored from a store written before the fork disabled them.
+    if (this.updatesDisabled && this.state.status !== AppUpdateStatus.Idle) {
+      this.resetToIdle();
+    }
     if (this.state.info?.gray && !this.grayUpdates?.isCurrent(this.state.info)
         && this.state.status !== AppUpdateStatus.Installing) {
       if (this.state.status === AppUpdateStatus.Downloading) cancelActiveDownload();
@@ -796,6 +822,7 @@ export class AppUpdateCoordinator {
   }
 
   private isUpdateDisabled(): boolean {
+    if (this.updatesDisabled) return true;
     const enterprise = this.store.get<{ disableUpdate?: boolean }>('enterprise_config');
     return enterprise?.disableUpdate === true;
   }
