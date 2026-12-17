@@ -23,6 +23,8 @@ export interface ProviderConfig {
     supportsImage?: boolean;
     supportsVideo?: boolean;
     supportsThinking?: boolean;
+    /** Thinking strength levels this model accepts, as the user declared them. */
+    thinkingLevels?: string[];
     contextWindow?: number;
     maxTokens?: number;
     customParams?: Record<string, unknown>;

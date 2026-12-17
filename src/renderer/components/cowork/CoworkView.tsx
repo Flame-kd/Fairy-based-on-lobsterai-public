@@ -31,6 +31,8 @@ import {
 import { agentService } from '../../services/agent';
 import { openWorkspaceDirectoryInSystem } from '../../services/artifactWorkspace';
 import { coworkService } from '../../services/cowork';
+import { rememberModelThinkingLevel } from '../../services/modelThinkingLevelMemory';
+import { toOpenClawModelRef } from '../../utils/openclawModelRef';
 import { buildCoworkCapabilitySelection } from '../../services/coworkCapabilitySelection';
 import {
   DEFAULT_DSH_AGENT_PRESET_SETTINGS,
@@ -49,7 +51,8 @@ import {
   selectIsStreaming,
   selectSessionNavigationTargetId,
 } from '../../store/selectors/coworkSelectors';
-import { addMessage, setCurrentSession, setDraftCollaborationMode, setDraftKitIds, setDraftSkillIds, setStreaming, updateSessionGoal, updateSessionStatus } from '../../store/slices/coworkSlice';
+import { addMessage, setCurrentSession, setDraftCollaborationMode, setDraftKitIds, setDraftSkillIds, setStreaming, updateCurrentSessionModelOverride, updateSessionGoal, updateSessionStatus } from '../../store/slices/coworkSlice';
+import { getModelIdentityKey } from '../../store/slices/modelSlice';
 import { clearActiveKits } from '../../store/slices/kitSlice';
 import { clearSelection, selectAction, setActions } from '../../store/slices/quickActionSlice';
 import { clearActiveSkills, setActiveSkillIds } from '../../store/slices/skillSlice';
@@ -117,6 +120,14 @@ import SessionSwipeNavigator from './SessionSwipeNavigator';
 import { buildCoworkContinuationSystemPrompt } from './skillSystemPrompt';
 import { useHomeArtifactPanel } from './useHomeArtifactPanel';
 import { useHomeStartContext } from './useHomeStartContext';
+import { usePersistAgentModelSelection } from './usePersistAgentModelSelection';
+import {
+  buildSessionModelSelectionPatch,
+  resolveAgentModelSelection,
+  resolveModelThinkingLevel,
+} from './agentModelSelection';
+import { canConfigureModelThinking } from '../ModelSelector';
+import type { ModelThinkingLevel } from '@shared/providers/modelThinking';
 
 export const HOME_HEADLINE_FONT_FAMILY = '"Lobster Home Serif", "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", Georgia, Cambria, "Times New Roman", "Songti SC", "STSong", serif';
 
@@ -314,6 +325,79 @@ const CoworkView: React.FC<CoworkViewProps> = ({
     blockingQuotaReason: blockingHomeQuotaReason,
     thinkingLevel: currentAgentThinkingLevel,
   } = useHomeStartContext();
+
+  // ── 眼睛右键菜单：思考强度 ────────────────────────────────
+  // 首页用 agent 的模型；会话里用会话覆盖的模型（与 CoworkPromptInput 一致）。
+  // 两者都可能是可调档位的模型（服务端模型或带 thinkingConfig 的自定义模型）。
+  const availableModels = useSelector((state: RootState) => state.model.availableModels);
+  const coworkAgentEngine = useSelector((state: RootState) => state.cowork.config.agentEngine);
+  const {
+    selectedModel: sessionSelectedModel,
+  } = resolveAgentModelSelection({
+    sessionModel: currentSession ? currentSession.modelOverride : '',
+    sessionPresetId: currentSession ? currentSession.modelPresetId : null,
+    agentModel: currentAgent?.model ?? '',
+    availableModels,
+    fallbackModel: currentAgentSelectedModel,
+    engine: coworkAgentEngine,
+  });
+  const eyeThinkingModel = currentSession ? sessionSelectedModel : currentAgentSelectedModel;
+  const eyeThinkingLevel = currentSession
+    ? resolveModelThinkingLevel(eyeThinkingModel, currentSession.thinkingLevel)
+    : currentAgentThinkingLevel;
+  const eyeThinkingConfigurable = canConfigureModelThinking(eyeThinkingModel);
+
+  const { persistAgentModelSelection } = usePersistAgentModelSelection({
+    agentId: currentAgentId,
+    syncDefaultModel: currentAgentId === 'main' || currentAgent?.isDefault === true,
+  });
+
+  const handleEyeThinkingLevelSelect = useCallback(async (level: ModelThinkingLevel) => {
+    const model = eyeThinkingModel;
+    if (!model) return;
+    try {
+      if (currentSession) {
+        const sessionId = currentSession.id;
+        const previousLevel = currentSession.thinkingLevel ?? '';
+        dispatch(updateCurrentSessionModelOverride({
+          sessionId,
+          modelOverride: currentSession.modelOverride,
+          thinkingLevel: level,
+        }));
+        if (model.presetId) {
+          await coworkService.selectSessionModelPreset(sessionId, model.presetId, level);
+        } else {
+          const modelRef = toOpenClawModelRef(model);
+          const patched = await coworkService.patchSession(
+            sessionId,
+            buildSessionModelSelectionPatch(modelRef, level, true),
+          );
+          if (!patched) {
+            dispatch(updateCurrentSessionModelOverride({
+              sessionId,
+              modelOverride: currentSession.modelOverride,
+              thinkingLevel: previousLevel,
+            }));
+          }
+        }
+      } else {
+        // 首页：写到当前 agent 的模型选择（模型不变，只改档位）
+        await persistAgentModelSelection(model, level);
+      }
+      rememberModelThinkingLevel(getModelIdentityKey(model), level);
+    } catch (error) {
+      console.warn('[FairyEye] failed to change thinking level:', error);
+    }
+  }, [currentSession, dispatch, eyeThinkingModel, persistAgentModelSelection]);
+
+  const eyeThinkingMenu = eyeThinkingConfigurable && eyeThinkingModel?.thinkingConfig
+    ? {
+        modelName: eyeThinkingModel.name || eyeThinkingModel.id,
+        config: eyeThinkingModel.thinkingConfig,
+        selectedLevel: eyeThinkingLevel ?? undefined,
+        onSelect: handleEyeThinkingLevelSelect,
+      }
+    : null;
 
   const homePanel = useHomeArtifactPanel({
     isActive: isHomeView,
@@ -1190,6 +1274,7 @@ const CoworkView: React.FC<CoworkViewProps> = ({
         docked={shouldPresentConversation}
         mood={isStreaming || hasDraftText ? 'working_mode' : 'relaxed_mode'}
         onDragChange={handleEyeDragChange}
+        thinkingMenu={eyeThinkingMenu}
       />
 
       {currentSession ? (

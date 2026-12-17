@@ -154,6 +154,7 @@ export interface ModelSettingsSectionProps {
     contextWindow?: number,
     customParams?: Record<string, unknown>,
     maxTokens?: number,
+    thinkingLevels?: string[],
   ) => void;
   handleDeleteModel: (modelId: string) => void;
   connectionFormStatus?: SettingsFormStatus;
@@ -1847,6 +1848,7 @@ const ModelSettingsSection: React.FC<ModelSettingsSectionProps> = ({
                                     model.contextWindow,
                                     model.customParams,
                                     model.maxTokens,
+                                    model.thinkingLevels,
                                   )}
                                   className="p-0.5 text-secondary hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity"
                                 >

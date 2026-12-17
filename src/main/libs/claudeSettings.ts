@@ -70,6 +70,8 @@ type ProviderModelConfig = {
   supportsImage?: boolean;
   supportsVideo?: boolean;
   supportsThinking?: boolean;
+  /** User-declared thinking strength levels for models without a catalog entry. */
+  thinkingLevels?: string[];
   contextWindow?: number;
   maxTokens?: number;
   customParams?: Record<string, unknown>;
@@ -82,6 +84,7 @@ type ProviderModelInputConfig = {
   supportsImage?: boolean;
   supportsVideo?: boolean;
   supportsThinking?: boolean;
+  thinkingLevels?: string[];
   contextWindow?: number;
   maxTokens?: number;
   customParams?: Record<string, unknown>;

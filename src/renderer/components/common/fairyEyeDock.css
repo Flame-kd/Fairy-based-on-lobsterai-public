@@ -179,6 +179,13 @@
   pointer-events: none;
 }
 
+/* 首页大眼要能右键打开思考强度菜单，必须接收指针事件。
+   它只占自己那 240px 的方块，不会挡住周围交互。
+   docked 态仍按上面的规则走（等缩放动画落定后由 data-draggable 放开）。 */
+[data-fairy-eye-dock='hero'] .fairy-eye-dock-anchor {
+  pointer-events: auto;
+}
+
 [data-fairy-eye-dock='docked'] .fairy-eye-dock-anchor[data-draggable='true'] {
   pointer-events: auto;
   cursor: grab;

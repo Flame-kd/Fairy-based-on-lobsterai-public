@@ -1,6 +1,9 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
+import { type ModelThinkingConfig, type ModelThinkingLevel } from '@shared/providers/modelThinking';
 
 import FairyEye, { type FairyEyeMood } from './FairyEye';
+import FairyThinkingMenu from './FairyThinkingMenu';
 import './fairyEyeDock.css';
 
 /**
@@ -46,6 +49,16 @@ interface FairyEyeDockProps {
    * 背景的光源才能跟着眼睛一起移动。
    */
   onDragChange?: (offset: { x: number; y: number }) => void;
+  /**
+   * 右键菜单的思考强度数据。当当前模型可调时传入，为 null 时不显示菜单。
+   * 由 CoworkView 提供：它知道当前会话/首页用的是哪个模型和档位。
+   */
+  thinkingMenu?: {
+    modelName: string;
+    config: ModelThinkingConfig;
+    selectedLevel?: ModelThinkingLevel;
+    onSelect: (level: ModelThinkingLevel) => void;
+  } | null;
 }
 
 /** 缩放/位移过渡总时长，与 fairyEyeDock.css 里的 620ms 保持一致 */
@@ -61,6 +74,7 @@ const FairyEyeDock: React.FC<FairyEyeDockProps> = ({
   docked,
   mood,
   onDragChange,
+  thinkingMenu,
 }) => {
   // 拖拽偏移量，相对自适应基准位置的增量
   const [drag, setDrag] = React.useState({ x: 0, y: 0 });
@@ -76,6 +90,20 @@ const FairyEyeDock: React.FC<FairyEyeDockProps> = ({
   } | null>(null);
   // 用 ref 同步当前偏移，供 window 上的事件回调读取最新值
   const dragOffsetRef = React.useRef({ x: 0, y: 0 });
+  // 右键思考强度菜单：记录打开位置（视口坐标），null 表示关闭
+  const [thinkingMenuAnchor, setThinkingMenuAnchor] = React.useState<{ x: number; y: number } | null>(null);
+
+  // 右键菜单关闭或数据消失时，把锚点清掉
+  React.useEffect(() => {
+    if (!thinkingMenu) setThinkingMenuAnchor(null);
+  }, [thinkingMenu]);
+
+  const handleContextMenu = React.useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    if (!thinkingMenu) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setThinkingMenuAnchor({ x: event.clientX, y: event.clientY });
+  }, [thinkingMenu]);
 
   React.useEffect(() => {
     dragOffsetRef.current = drag;
@@ -187,6 +215,7 @@ const FairyEyeDock: React.FC<FairyEyeDockProps> = ({
            如果在本地再写一份，父级那份反而是多余的，
            两边也容易再次不同步。 */
         onPointerDown={handlePointerDown}
+        onContextMenu={handleContextMenu}
       >
         {/* 固定按最大尺寸 240 渲染，靠外层 transform: scale() 缩到停靠尺寸。
             为什么不用 size 属性在两态间切换：
@@ -194,6 +223,20 @@ const FairyEyeDock: React.FC<FairyEyeDockProps> = ({
             切换时是一帧内的硬跳变。而 transform 可以平滑插值。 */}
         <FairyEye mood={mood} size={240} className="fairy-eye-dock" />
       </div>
+      {thinkingMenu && thinkingMenuAnchor && createPortal(
+        <FairyThinkingMenu
+          modelName={thinkingMenu.modelName}
+          config={thinkingMenu.config}
+          selectedLevel={thinkingMenu.selectedLevel}
+          anchor={thinkingMenuAnchor}
+          onSelect={(level) => {
+            thinkingMenu.onSelect(level);
+            setThinkingMenuAnchor(null);
+          }}
+          onClose={() => setThinkingMenuAnchor(null)}
+        />,
+        document.body,
+      )}
     </div>
   );
 };

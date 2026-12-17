@@ -38,6 +38,8 @@ export interface ModelEditorDialogProps {
   setNewModelSupportsImage: (v: boolean) => void;
   newModelSupportsThinking: boolean;
   setNewModelSupportsThinking: (v: boolean) => void;
+  newModelThinkingLevels: string[];
+  setNewModelThinkingLevels: (v: string[]) => void;
   newModelContextWindow: string;
   setNewModelContextWindow: (v: string) => void;
   newModelMaxTokens: string;
@@ -57,6 +59,28 @@ function getModelIdPlaceholder(provider: ProviderType): string {
   if (provider === 'lm-studio') return i18nService.t('lmStudioModelNamePlaceholder');
   return 'deepseek-chat';
 }
+
+/**
+ * Strength levels a user can declare for a custom model.
+ *
+ * `max` maps to the upstream `xhigh` at request time (see
+ * buildModelThinkingConfigFromLevels); `off` is implied by the thinking toggle
+ * rather than being a declared level, so it is not offered here.
+ */
+const MODEL_THINKING_LEVEL_OPTIONS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+
+const MODEL_THINKING_LEVEL_LABELS: Record<string, string> = {
+  minimal: 'Minimal',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'XHigh',
+  max: 'Max',
+};
+
+const toggleThinkingLevel = (levels: string[], level: string): string[] => (
+  levels.includes(level) ? levels.filter(entry => entry !== level) : [...levels, level]
+);
 
 function getManagedKimiK3CustomParamKeys(rawJson: string): string[] {
   const trimmed = rawJson.trim();
@@ -84,6 +108,8 @@ const ModelEditorDialog: React.FC<ModelEditorDialogProps> = ({
   setNewModelSupportsImage,
   newModelSupportsThinking,
   setNewModelSupportsThinking,
+  newModelThinkingLevels,
+  setNewModelThinkingLevels,
   newModelContextWindow,
   setNewModelContextWindow,
   newModelMaxTokens,
@@ -246,6 +272,42 @@ const ModelEditorDialog: React.FC<ModelEditorDialogProps> = ({
                 {i18nService.t('modelCapabilitiesHint')}
               </p>
             </div>
+
+            {newModelSupportsThinking && (
+              <div>
+                <span className="mb-1.5 block text-xs font-medium text-foreground">
+                  {i18nService.t('modelThinkingLevelsTitle')}
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {MODEL_THINKING_LEVEL_OPTIONS.map((level) => {
+                    const selected = newModelThinkingLevels.includes(level);
+                    return (
+                      <button
+                        key={level}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={selected}
+                        onClick={() => {
+                          setNewModelThinkingLevels(toggleThinkingLevel(newModelThinkingLevels, level));
+                          clearError();
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+                          selected
+                            ? 'border-primary/40 bg-primary-muted text-primary'
+                            : 'border-border bg-surface text-secondary hover:bg-surface-raised hover:text-foreground'
+                        }`}
+                      >
+                        {MODEL_THINKING_LEVEL_LABELS[level] ?? level}
+                        {selected && <CheckIcon className="h-3 w-3" />}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className={`mt-1 ${SETTINGS_META_TEXT} text-muted`}>
+                  {i18nService.t('modelThinkingLevelsHint')}
+                </p>
+              </div>
+            )}
 
             {/* Context Window & Max Output Tokens side-by-side */}
             <div className="grid grid-cols-2 gap-3">

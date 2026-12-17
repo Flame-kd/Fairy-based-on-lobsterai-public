@@ -1388,6 +1388,7 @@ const Settings: React.FC<SettingsProps> = ({
   const [newModelId, setNewModelId] = useState('');
   const [newModelSupportsImage, setNewModelSupportsImage] = useState(false);
   const [newModelSupportsThinking, setNewModelSupportsThinking] = useState(false);
+  const [newModelThinkingLevels, setNewModelThinkingLevels] = useState<string[]>([]);
   const [newModelContextWindow, setNewModelContextWindow] = useState<string>('');
   const [newModelMaxTokens, setNewModelMaxTokens] = useState<string>('');
   const [newModelCustomParams, setNewModelCustomParams] = useState<string>('');
@@ -2191,6 +2192,7 @@ const Settings: React.FC<SettingsProps> = ({
       setNewModelId('');
       setNewModelSupportsImage(false);
       setNewModelSupportsThinking(false);
+      setNewModelThinkingLevels([]);
       setNewModelContextWindow('');
       setNewModelMaxTokens('');
       setNewModelCustomParams('');
@@ -3517,6 +3519,7 @@ const Settings: React.FC<SettingsProps> = ({
     setNewModelId(prefill);
     setNewModelSupportsImage(false);
     setNewModelSupportsThinking(false);
+    setNewModelThinkingLevels([]);
     setNewModelContextWindow('');
     setNewModelMaxTokens('');
     setNewModelCustomParams('');
@@ -3531,6 +3534,7 @@ const Settings: React.FC<SettingsProps> = ({
     contextWindow?: number,
     customParams?: Record<string, unknown>,
     maxTokens?: number,
+    thinkingLevels?: string[],
   ) => {
     const providerConfig = providers[activeProvider];
     const effectiveApiFormat = getEffectiveApiFormat(
@@ -3560,6 +3564,7 @@ const Settings: React.FC<SettingsProps> = ({
     setNewModelId(modelId);
     setNewModelSupportsImage(!!supportsImage);
     setNewModelSupportsThinking(!!supportsThinking);
+    setNewModelThinkingLevels(Array.isArray(thinkingLevels) ? thinkingLevels : []);
     setNewModelContextWindow(contextWindow !== undefined ? String(contextWindow) : '');
     setNewModelMaxTokens(effectiveMaxTokens !== undefined ? String(effectiveMaxTokens) : '');
     setNewModelCustomParams(
@@ -3733,6 +3738,9 @@ const Settings: React.FC<SettingsProps> = ({
         ? { customParams: effectiveCustomParams }
         : {}),
       ...(capabilityOverrides ? { capabilityOverrides } : {}),
+      ...(resolvedProfileMetadata.supportsThinking && newModelThinkingLevels.length > 0
+        ? { thinkingLevels: newModelThinkingLevels }
+        : {}),
     };
     const updatedModels = isEditingModel && editingModelId
       ? currentModels.map(model => (model.id === editingModelId ? nextModel : model))
@@ -3759,6 +3767,7 @@ const Settings: React.FC<SettingsProps> = ({
     setNewModelId('');
     setNewModelSupportsImage(false);
     setNewModelSupportsThinking(false);
+    setNewModelThinkingLevels([]);
     setNewModelContextWindow('');
     setNewModelMaxTokens('');
     setNewModelCustomParams('');
@@ -3773,6 +3782,7 @@ const Settings: React.FC<SettingsProps> = ({
     setNewModelId('');
     setNewModelSupportsImage(false);
     setNewModelSupportsThinking(false);
+    setNewModelThinkingLevels([]);
     setNewModelContextWindow('');
     setNewModelMaxTokens('');
     setNewModelCustomParams('');
@@ -5501,6 +5511,8 @@ const Settings: React.FC<SettingsProps> = ({
             setNewModelSupportsImage={setNewModelSupportsImage}
             newModelSupportsThinking={newModelSupportsThinking}
             setNewModelSupportsThinking={setNewModelSupportsThinking}
+            newModelThinkingLevels={newModelThinkingLevels}
+            setNewModelThinkingLevels={setNewModelThinkingLevels}
             newModelContextWindow={newModelContextWindow}
             setNewModelContextWindow={setNewModelContextWindow}
             newModelMaxTokens={newModelMaxTokens}

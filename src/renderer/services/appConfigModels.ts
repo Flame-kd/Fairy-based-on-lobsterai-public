@@ -1,4 +1,6 @@
-import { ProviderAuthType, ProviderName, ProviderRegistry } from '../../shared/providers';
+import { LobsterAIRequestCapability, ProviderAuthType, ProviderName, ProviderRegistry } from '../../shared/providers';
+import type { ModelThinkingConfig } from '../../shared/providers/modelThinking';
+import { resolvePresetThinkingConfig } from '../../shared/providers/modelThinkingPresets';
 import { getProviderDisplayName } from '../config';
 import { store } from '../store';
 import { setAvailableModels, setDefaultSelectedModel } from '../store/slices/modelSlice';
@@ -14,6 +16,9 @@ export interface ProviderModelOption {
   providerKey?: string;
   openClawProviderId?: string;
   supportsImage?: boolean;
+  supportsThinking?: boolean;
+  thinkingConfig?: ModelThinkingConfig;
+  requestCapabilities?: LobsterAIRequestCapability[];
 }
 
 /**
@@ -38,7 +43,16 @@ export function applyAppConfigToStore(log?: (label: string) => void): ProviderMo
         if (providerName === ProviderName.Minimax && providerConfig.authType === ProviderAuthType.OAuth) {
           log?.('MiniMax OAuth provider resolved to OpenClaw minimax-portal');
         }
-        providerConfig.models.forEach((model: { id: string; name: string; supportsImage?: boolean }) => {
+        providerConfig.models.forEach((model) => {
+          // A model with a thinking config (declared levels or a built-in
+          // preset) reasons by definition, even without the supportsThinking box.
+          const thinkingConfig = resolvePresetThinkingConfig(model.id, model.thinkingLevels);
+          const supportsThinking = !!thinkingConfig || ProviderRegistry.resolveModelSupportsThinking(
+            providerName,
+            model.id,
+            model.supportsThinking,
+            model.capabilityOverrides?.thinking,
+          );
           providerModels.push({
             id: model.id,
             name: model.name,
@@ -46,6 +60,13 @@ export function applyAppConfigToStore(log?: (label: string) => void): ProviderMo
             providerKey: providerName,
             openClawProviderId,
             supportsImage: model.supportsImage ?? false,
+            ...(supportsThinking ? { supportsThinking: true } : {}),
+            ...(thinkingConfig
+              ? {
+                  thinkingConfig,
+                  requestCapabilities: [LobsterAIRequestCapability.OptionsV1],
+                }
+              : {}),
           });
         });
       }

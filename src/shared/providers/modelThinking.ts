@@ -107,6 +107,52 @@ export const getModelThinkingLevels = (
   config: ModelThinkingConfig,
 ): ModelThinkingLevel[] => config.options.map(option => option.level);
 
+/**
+ * Build a thinking config from a user-declared list of levels.
+ *
+ * Custom providers (bring your own API key) don't ship a thinkingConfig, so the
+ * user declares the strength levels their model accepts. The runtime level is
+ * the same name except `max`, which the upstream `reasoning_effort` contract
+ * spells `xhigh`.
+ *
+ * Returns undefined when nothing usable is declared, so callers can fall back
+ * to "this model can't be tuned".
+ */
+export const buildModelThinkingConfigFromLevels = (
+  levels: readonly string[] | undefined,
+  defaultLevel?: string,
+): ModelThinkingConfig | undefined => {
+  if (!Array.isArray(levels) || levels.length === 0) return undefined;
+
+  const options: ModelThinkingOption[] = [];
+  const seenLevels = new Set<ModelThinkingLevel>();
+  const seenOpenClawLevels = new Set<OpenClawThinkingLevel>();
+
+  for (const raw of levels) {
+    const level = parseModelThinkingLevel(raw);
+    if (!level || seenLevels.has(level)) continue;
+    const openclawLevel = level === ModelThinkingLevel.Max
+      ? OpenClawThinkingLevel.XHigh
+      : parseOpenClawThinkingLevel(level);
+    if (!openclawLevel || seenOpenClawLevels.has(openclawLevel)) continue;
+    if ((level === ModelThinkingLevel.Off) !== (openclawLevel === OpenClawThinkingLevel.Off)) continue;
+    seenLevels.add(level);
+    seenOpenClawLevels.add(openclawLevel);
+    options.push({ level, openclawLevel });
+  }
+
+  if (options.length === 0) return undefined;
+  // A config that only offers "off" is not a configurable strength — it is off.
+  if (options.length === 1 && options[0]?.level === ModelThinkingLevel.Off) return undefined;
+
+  const parsedDefault = parseModelThinkingLevel(defaultLevel);
+  const resolvedDefault = parsedDefault && seenLevels.has(parsedDefault)
+    ? parsedDefault
+    : options.find(option => option.level !== ModelThinkingLevel.Off)?.level ?? options[0]!.level;
+
+  return { options, defaultLevel: resolvedDefault };
+};
+
 export const resolveOpenClawThinkingLevel = (
   config: ModelThinkingConfig,
   level: ModelThinkingLevel,

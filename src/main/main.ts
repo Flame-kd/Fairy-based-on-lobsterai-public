@@ -248,11 +248,13 @@ import { OwnershipIpc } from '../shared/ownership/constants';
 import type { PptCoverRequest } from '../shared/pptCreation/cover';
 import {
   canonicalizeDshProviderId,
+  LobsterAIRequestCapability,
   ModelRuntimeProfile,
   OpenClawProviderId,
   parseModelThinkingLevel,
   ProviderName,
 } from '../shared/providers';
+import { resolvePresetThinkingConfig } from '../shared/providers/modelThinkingPresets';
 import {
   isManualContextWindowSession,
   selectableContextWindows,
@@ -3255,14 +3257,28 @@ const syncOpenClawConfig = async (options: {
         }
         const modelList = providers[providerId].models!;
         if (!modelList.some(existing => existing.id === selection.sessionModelId)) {
+          // Custom providers have no upstream catalog entry, so build the
+          // thinking config from the levels the user declared (or a built-in
+          // preset for the model id). Without this the strength menu has
+          // nothing to offer on a bring-your-own-key model. A model that has a
+          // thinking config reasons by definition, even when the supportsThinking
+          // box was never ticked.
+          const thinkingConfig = resolvePresetThinkingConfig(model.id, model.thinkingLevels);
+          const supportsThinking = Boolean(thinkingConfig) || Boolean(model.supportsThinking);
           modelList.push({
             id: selection.sessionModelId,
             name: model.name || selection.sessionModelId,
             supportsImage: model.supportsImage,
-            supportsThinking: model.supportsThinking,
-            reasoning: Boolean(model.supportsThinking),
+            supportsThinking,
+            reasoning: supportsThinking,
             contextWindow: model.contextWindow,
             maxTokens: model.maxTokens,
+            ...(thinkingConfig
+              ? {
+                  thinkingConfig,
+                  requestCapabilities: [LobsterAIRequestCapability.OptionsV1],
+                }
+              : {}),
             ...(model.customParams && Object.keys(model.customParams).length > 0
               ? { customParams: model.customParams }
               : {}),

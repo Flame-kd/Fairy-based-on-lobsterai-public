@@ -27,7 +27,9 @@ import {
 import type { LibrarySessionRef } from '../shared/library/types';
 import { isCliConnectorId } from '../shared/mcp/cliConnector';
 import { OwnershipBatchScope } from '../shared/ownership/constants';
-import { ProviderName, ProviderRegistry } from '../shared/providers';
+import { LobsterAIRequestCapability, ProviderName, ProviderRegistry } from '../shared/providers';
+import type { ModelThinkingConfig } from '../shared/providers/modelThinking';
+import { resolvePresetThinkingConfig } from '../shared/providers/modelThinkingPresets';
 import { CoreSkillId } from '../shared/skills/constants';
 import { DEFAULT_SIDEBAR_TASK_FILTER, type SidebarTaskFilter } from './components/agentSidebar/taskFilter';
 import { CoworkView } from './components/cowork';
@@ -1426,11 +1428,28 @@ const App: React.FC = () => {
     });
 
     if (config.providers) {
-      const allModels: { id: string; name: string; provider?: string; providerKey?: string; openClawProviderId?: string; supportsImage?: boolean }[] = [];
+      const allModels: {
+        id: string;
+        name: string;
+        provider?: string;
+        providerKey?: string;
+        openClawProviderId?: string;
+        supportsImage?: boolean;
+        supportsThinking?: boolean;
+        thinkingConfig?: ModelThinkingConfig;
+        requestCapabilities?: LobsterAIRequestCapability[];
+      }[] = [];
       Object.entries(config.providers).forEach(([providerName, providerConfig]) => {
         if (providerConfig.enabled && providerConfig.models) {
           const openClawProviderId = ProviderRegistry.getOpenClawProviderIdForConfig(providerName, providerConfig);
-          providerConfig.models.forEach((model: { id: string; name: string; supportsImage?: boolean }) => {
+          providerConfig.models.forEach((model) => {
+            const thinkingConfig = resolvePresetThinkingConfig(model.id, model.thinkingLevels);
+            const supportsThinking = !!thinkingConfig || ProviderRegistry.resolveModelSupportsThinking(
+              providerName,
+              model.id,
+              model.supportsThinking,
+              model.capabilityOverrides?.thinking,
+            );
             allModels.push({
               id: model.id,
               name: model.name,
@@ -1438,6 +1457,13 @@ const App: React.FC = () => {
               providerKey: providerName,
               openClawProviderId,
               supportsImage: model.supportsImage ?? false,
+              ...(supportsThinking ? { supportsThinking: true } : {}),
+              ...(thinkingConfig
+                ? {
+                    thinkingConfig,
+                    requestCapabilities: [LobsterAIRequestCapability.OptionsV1],
+                  }
+                : {}),
             });
           });
         }

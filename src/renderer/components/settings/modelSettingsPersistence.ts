@@ -1,4 +1,6 @@
-import { ProviderName } from '@shared/providers';
+import { LobsterAIRequestCapability, ProviderName, ProviderRegistry } from '@shared/providers';
+import type { ModelThinkingConfig } from '@shared/providers/modelThinking';
+import { resolvePresetThinkingConfig } from '@shared/providers/modelThinkingPresets';
 
 import { getProviderDisplayName } from '../../config';
 import {
@@ -19,6 +21,9 @@ export interface AvailableModelEntry {
   providerKey?: string;
   openClawProviderId?: string;
   supportsImage?: boolean;
+  supportsThinking?: boolean;
+  thinkingConfig?: ModelThinkingConfig;
+  requestCapabilities?: LobsterAIRequestCapability[];
 }
 
 export const normalizeProvidersForSettingsSave = (providers: ProvidersConfig): ProvidersConfig => (
@@ -60,6 +65,16 @@ export const buildAvailableModelsFromProviders = (
     if (config.enabled && config.models) {
       const openClawProviderId = getOpenClawProviderIdForConfig(providerName, config);
       config.models.forEach((model) => {
+        // A model with a thinking config (declared levels or a built-in preset)
+        // reasons by definition — the supportsThinking checkbox only has to
+        // carry the models that have no levels configured.
+        const thinkingConfig = resolvePresetThinkingConfig(model.id, model.thinkingLevels);
+        const supportsThinking = !!thinkingConfig || ProviderRegistry.resolveModelSupportsThinking(
+          providerName,
+          model.id,
+          model.supportsThinking,
+          model.capabilityOverrides?.thinking,
+        );
         allModels.push({
           id: model.id,
           name: model.name,
@@ -67,6 +82,15 @@ export const buildAvailableModelsFromProviders = (
           providerKey: providerName,
           openClawProviderId,
           supportsImage: resolveModelSupportsImageForProvider(providerName, model),
+          ...(supportsThinking ? { supportsThinking: true } : {}),
+          ...(thinkingConfig
+            ? {
+                thinkingConfig,
+                // Custom provider models negotiate the strength through the
+                // same client-side capability flag as server models.
+                requestCapabilities: [LobsterAIRequestCapability.OptionsV1],
+              }
+            : {}),
         });
       });
     }
