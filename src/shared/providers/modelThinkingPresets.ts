@@ -12,9 +12,13 @@ import { buildModelThinkingConfigFromLevels, type ModelThinkingConfig } from './
  */
 const THINKING_LEVEL_PRESETS: Record<string, { levels: string[]; defaultLevel?: string }> = {
   // 华东师范大学 chat.ecnu.edu.cn: DeepSeek-V4.1-Flash-1214
-  'ecnu-max': { levels: ['low', 'high', 'max'], defaultLevel: 'high' },
+  // Only low/high: the endpoint speaks the Anthropic protocol, where pi-ai
+  // caps the thinking budget at `high` (clampReasoning folds xhigh/max into
+  // high). Offering max here would be a level that sends the same payload as
+  // high.
+  'ecnu-max': { levels: ['low', 'high'], defaultLevel: 'high' },
   // 华东师范大学 chat.ecnu.edu.cn: Qwen4-35B-A3B
-  'ecnu-plus': { levels: ['low', 'high', 'xhigh'], defaultLevel: 'high' },
+  'ecnu-plus': { levels: ['low', 'high'], defaultLevel: 'high' },
 };
 
 export const getThinkingLevelPreset = (
