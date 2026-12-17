@@ -26,6 +26,7 @@ function createHarness() {
     logger,
     retryDelayMs: RETRY_DELAY_MS,
     slowLoadWarningMs: SLOW_LOAD_WARNING_MS,
+    stalledTimeoutMs: SLOW_LOAD_WARNING_MS * 2,
   });
 
   return {
@@ -90,6 +91,35 @@ describe('development main-window load recovery', () => {
     harness.recovery.handleDidFinishLoad();
     vi.runAllTimers();
     expect(harness.loadErrorPage).not.toHaveBeenCalled();
+  });
+
+  test('keeps waiting through a long cold Vite build instead of reloading', () => {
+    let targetAvailable = true;
+    const loadDevelopmentUrl = vi.fn(() => Promise.resolve());
+    const logger = { debug: vi.fn(), error: vi.fn(), warn: vi.fn() };
+    const recovery = createDevelopmentMainWindowLoadRecovery({
+      isTargetAvailable: () => targetAvailable,
+      isWaitingForResponse: () => false,
+      loadDevelopmentUrl,
+      loadErrorPage: vi.fn(() => Promise.resolve()),
+      logger,
+      retryDelayMs: RETRY_DELAY_MS,
+      slowLoadWarningMs: SLOW_LOAD_WARNING_MS,
+      stalledTimeoutMs: 300_000,
+    });
+
+    recovery.start();
+    // The document arrived but Vite is still transforming modules: keep waiting.
+    vi.advanceTimersByTime(240_000);
+    expect(loadDevelopmentUrl).toHaveBeenCalledTimes(1);
+    expect(logger.error).not.toHaveBeenCalled();
+
+    // Only after the full stalled budget does the controller give up on this attempt.
+    vi.advanceTimersByTime(60_000);
+    expect(logger.error).toHaveBeenCalled();
+    vi.advanceTimersByTime(RETRY_DELAY_MS);
+    expect(loadDevelopmentUrl).toHaveBeenCalledTimes(2);
+    targetAvailable = true;
   });
 
   test('ignores an aborted main-frame navigation', () => {

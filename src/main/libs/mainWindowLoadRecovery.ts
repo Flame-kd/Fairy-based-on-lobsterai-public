@@ -6,6 +6,15 @@ const MAIN_WINDOW_LOAD_ABORTED_NAME = 'ERR_ABORTED';
 const DEFAULT_MAX_LOAD_ATTEMPTS = 3;
 const DEFAULT_RETRY_DELAY_MS = 3_000;
 const DEFAULT_SLOW_LOAD_WARNING_MS = 30_000;
+/**
+ * How long a document that has arrived may stay unpainted on a cold dev
+ * start. Vite builds the Electron main process, every preload and every
+ * remote worker in the same server process that transforms the renderer
+ * modules, so the very first paint can take minutes on a cold cache (real
+ * measurement: ~138s for the main bundle alone). Treat that as slow, not as
+ * stalled — declaring it stalled would reload the page and restart the wait.
+ */
+const DEFAULT_STALLED_TIMEOUT_MS = 300_000;
 
 interface MainWindowLoadRecoveryLogger {
   debug: (message: string, ...args: unknown[]) => void;
@@ -22,6 +31,7 @@ interface CreateDevelopmentMainWindowLoadRecoveryOptions {
   maxLoadAttempts?: number;
   retryDelayMs?: number;
   slowLoadWarningMs?: number;
+  stalledTimeoutMs?: number;
 }
 
 interface MainFrameLoadFailure {
@@ -80,6 +90,10 @@ export function createDevelopmentMainWindowLoadRecovery(
   const maxLoadAttempts = options.maxLoadAttempts ?? DEFAULT_MAX_LOAD_ATTEMPTS;
   const retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
   const slowLoadWarningMs = options.slowLoadWarningMs ?? DEFAULT_SLOW_LOAD_WARNING_MS;
+  const stalledTimeoutMs = Math.max(
+    slowLoadWarningMs,
+    options.stalledTimeoutMs ?? DEFAULT_STALLED_TIMEOUT_MS,
+  );
 
   let currentAttempt = 0;
   let disposed = false;
@@ -135,10 +149,12 @@ export function createDevelopmentMainWindowLoadRecovery(
       logger.warn(
         `[Main] development window is still loading after ${slowLoadWarningMs}ms; allowing one more interval for a cold start`,
       );
+      // Keep waiting — a cold Vite build can hold the first paint for minutes,
+      // and reloading here would abort the navigation and restart that wait.
       slowLoadTimer = setTimeout(() => {
         slowLoadTimer = null;
         handleAttemptFailure(attempt, { cause: undefined, errorDescription: 'Initial navigation stalled before first paint' });
-      }, slowLoadWarningMs);
+      }, Math.max(0, stalledTimeoutMs - slowLoadWarningMs));
     }, slowLoadWarningMs);
   };
 
