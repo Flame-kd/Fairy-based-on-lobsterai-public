@@ -21,10 +21,10 @@
   top: 50%;
   /* 关键：锚点必须有实际尺寸，否则是一个 0×0 的点，
      即使 pointer-events: auto 也没有任何可点击区域，拖拽会完全失效。
-     这里取眼睛内容本身的大小（FairyEye 固定按 240 渲染），
-     再用 transform 的 -50% 让它以自身中心对齐到目标坐标。 */
-  width: 240px;
-  height: 240px;
+     这里取眼睛内容本身的大小（FairyEye 按 240 渲染，首页放大到 1.5 倍
+     即 360px），再用 transform 的 -50% 让它以自身中心对齐到目标坐标。 */
+  width: 360px;
+  height: 360px;
   /* translate 里的百分比是相对自身尺寸，所以 -50% 正好是中心对齐 */
   transition:
     transform 620ms cubic-bezier(0.4, 0, 0.2, 1),
@@ -53,23 +53,23 @@
    眼睛本体已提到根层级的停靠层，首页内容区里只留一块等大的透明占位，
    让输入框上方的留白高度、内容区滚动位置保持原样。 */
 .fairy-eye-hero-slot {
-  width: 240px;
-  height: 240px;
+  width: 360px;
+  height: 360px;
   flex-shrink: 0;
 }
 
 /* 窗口偏窄时等比收缩，避免压住上方内容 */
 @media (max-height: 760px) {
   .fairy-eye-hero-slot {
-    width: 172px;
-    height: 172px;
+    width: 258px;
+    height: 258px;
   }
 }
 
 @media (max-height: 640px) {
   .fairy-eye-hero-slot {
-    width: 132px;
-    height: 132px;
+    width: 198px;
+    height: 198px;
   }
 }
 
@@ -144,7 +144,7 @@
 }
 
 [data-fairy-eye-dock='hero'] .fairy-eye-dock-anchor {
-  --fairy-eye-hit: 240px;
+  --fairy-eye-hit: 360px;
 }
 
 [data-fairy-eye-dock='docked'] .fairy-eye-dock-anchor {
@@ -162,8 +162,8 @@
    缓动拖慢，鼠标和眼睛之间产生明显滞后，手感发黏。 */
 
 [data-fairy-eye-dock='hero'] .fairy-eye-dock {
-  /* 首页：1.0 倍，即完整的 240px */
-  --fairy-eye-scale: 1;
+  /* 首页：1.5 倍，即 240 * 1.5 = 360px */
+  --fairy-eye-scale: 1.5;
   filter: drop-shadow(0 0 60px rgba(52, 96, 240, 0.55));
 }
 
