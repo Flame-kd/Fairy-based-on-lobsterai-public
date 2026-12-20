@@ -116,6 +116,13 @@
   );
 }
 
+/* 会话形态下不再显示眼睛周围的光晕：那圈随呼吸/拖拽移动的渐变在
+   对话区里会持续吸引视线。视频、漂移辉光、扫描线、四角压暗保持不变。 */
+[data-fairy-backdrop-variant='docked'] .fairy-backdrop-core,
+[data-fairy-backdrop-variant='docked'] .fairy-backdrop-halo {
+  display: none;
+}
+
 /* ── 漂移辉光 ───────────────────────────────────────
    两块模糊的色斑缓慢移动，给静态渐变增加呼吸感。
    用 filter: blur 把边缘化开，避免看出圆形边界。
