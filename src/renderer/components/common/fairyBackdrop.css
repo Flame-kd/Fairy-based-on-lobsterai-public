@@ -18,6 +18,29 @@
  * 关系工作，不依赖任何宿主 DOM 结构。
  */
 
+/* ── 底层视频 ───────────────────────────────────────
+   模糊处理的循环视频，铺在最底层；上方的径向光晕、
+   漂移辉光、扫描线、四角压暗都照常叠在上面。
+   模糊用 CSS filter 实时做（不是预渲染），改一个变量就能调：
+     --fairy-backdrop-video-blur  模糊半径，默认 30px
+   放大一点（scale）是为了让模糊后的边缘不露出透明像素。 */
+.fairy-backdrop-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* 视频已经糊透，亮度/饱和度压下去，避免抢眼睛的注意力 */
+  filter: blur(var(--fairy-backdrop-video-blur, 30px)) brightness(0.55) saturate(0.85);
+  transform: scale(1.08);
+  will-change: filter;
+}
+
+/* 会话形态：视频更暗一点，避免干扰阅读 */
+[data-fairy-backdrop-variant='docked'] .fairy-backdrop-video {
+  filter: blur(var(--fairy-backdrop-video-blur, 30px)) brightness(0.35) saturate(0.7);
+}
+
 /* ── 光源位置 ───────────────────────────────────────
    焦点不硬写坐标，而是由「基准位置 + 拖拽偏移」两部分组成：
      --fairy-eye-x / -y        眼睛的基准位置（随视图切换变化）

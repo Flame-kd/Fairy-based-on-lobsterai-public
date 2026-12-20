@@ -1,5 +1,7 @@
 import React from 'react';
 
+import backdropVideoUrl from '../../assets/fairy-backdrop/home-backdrop.mp4';
+
 /**
  * Fairy 背景
  *
@@ -24,6 +26,27 @@ interface FairyBackdropProps {
 }
 
 const FairyBackdrop: React.FC<FairyBackdropProps> = ({ visible = true, variant = 'hero' }) => {
+  const videoRef = React.useRef<HTMLVideoElement>(null);
+
+  // 减少动态效果时把视频定住：和 CSS 里停掉 @keyframes 的约定保持一致。
+  React.useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const apply = () => {
+      if (query.matches) {
+        video.pause();
+      } else {
+        void video.play().catch(() => {
+          // 自动播放被拦截时保持静帧，不影响其余背景层
+        });
+      }
+    };
+    apply();
+    query.addEventListener('change', apply);
+    return () => query.removeEventListener('change', apply);
+  }, []);
+
   if (!visible) return null;
 
   return (
@@ -33,6 +56,18 @@ const FairyBackdrop: React.FC<FairyBackdropProps> = ({ visible = true, variant =
       data-fairy-backdrop-variant={variant}
       className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
     >
+      {/* 底层材质：模糊处理的循环视频，光晕/扫描线等都叠在它上面 */}
+      <video
+        ref={videoRef}
+        className="fairy-backdrop-video"
+        src={backdropVideoUrl}
+        autoPlay
+        loop
+        muted
+        playsInline
+        preload="auto"
+      />
+
       {/* 主光源：围绕眼睛的蓝色光晕，最亮的一层 */}
       <div className="fairy-backdrop-core" />
 
