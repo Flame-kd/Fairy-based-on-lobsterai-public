@@ -6,7 +6,7 @@
 
 **A themed, opinionated fork of [LobsterAI](https://github.com/netease-youdao/LobsterAI) — the open-source desktop AI agent.**
 
-Same engine, same capabilities. Different face.
+Same engine, same capabilities. Different face. 
 
 <p>
   <img src="https://img.shields.io/badge/based%20on-LobsterAI-FF5A36?style=flat-square" alt="Based on LobsterAI" />
