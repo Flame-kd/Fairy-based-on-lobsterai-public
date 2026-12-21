@@ -100,9 +100,9 @@
    改用 vw / vh 后，两处解析出的都是视口尺寸的倍数，才真正同源。 */
 [data-fairy-view='hero'] {
   --fairy-eye-x: 50%;
-  /* 44% 是原始位置；眼睛放大到 360px 后往下移半个半径（90px），
+  /* 38vh 是原始位置；眼睛放大到 360px 后往下移半个半径（90px），
      让大眼的视觉重心不至于压住上方内容。 */
-  --fairy-eye-y: calc(44% + 90px);
+  --fairy-eye-y: calc(38vh + 90px);
 }
 
 [data-fairy-view='docked'] {
