@@ -5,8 +5,8 @@ import { Bars2Icon, ExclamationCircleIcon, XMarkIcon } from '@heroicons/react/24
 import { type ComponentType, type ReactNode, type Ref, type SVGProps, useLayoutEffect, useRef, useState } from 'react';
 
 import { i18nService } from '../../services/i18n';
+import FairyEye from '../common/FairyEye';
 import CompanionMarkdown, { type CompanionMarkdownProps } from './CompanionMarkdown';
-import LobsterMark from './mascot/LobsterMark';
 
 const t = (key: string) => i18nService.t(key);
 
@@ -47,7 +47,7 @@ export function SelectionCardHeader({ icon: Icon, title, pinned, onPin, onClose,
       <Bars2Icon className="sel-head-grip" aria-hidden="true" />
       {Icon ? <Icon className="sel-head-icon" aria-hidden="true" /> : (
         <span className="sel-head-brand" role="img" aria-label={t('desktopCompanionSkinLobster')}>
-          <LobsterMark size={20} />
+          <FairyEye mood="relaxed_mode" size={20} withHalo={false} tearEnabled={false} />
         </span>
       )}
       <span className="sel-head-title">{title}</span>

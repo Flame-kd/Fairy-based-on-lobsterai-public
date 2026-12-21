@@ -17,19 +17,20 @@
 
 .fairy-eye-dock-anchor {
   position: absolute;
-  left: 50%;
-  top: 50%;
+  left: var(--fairy-eye-x, 50%);
+  top: var(--fairy-eye-y, 44%);
   /* 关键：锚点必须有实际尺寸，否则是一个 0×0 的点，
      即使 pointer-events: auto 也没有任何可点击区域，拖拽会完全失效。
-     这里取眼睛内容本身的大小（FairyEye 按 240 渲染，首页放大到 1.5 倍
-     即 360px），再用 transform 的 -50% 让它以自身中心对齐到目标坐标。 */
+     这里取眼睛内容本身的大小，再用 transform 的 -50% 让它以自身中心对齐到目标坐标。 */
   width: 360px;
   height: 360px;
-  /* translate 里的百分比是相对自身尺寸，所以 -50% 正好是中心对齐 */
+  /* left / top 走容器百分比坐标，避免侧边栏展开时与 50vw 产生半个侧栏宽度的偏移 */
   transition:
+    left 620ms cubic-bezier(0.4, 0, 0.2, 1),
+    top 620ms cubic-bezier(0.4, 0, 0.2, 1),
     transform 620ms cubic-bezier(0.4, 0, 0.2, 1),
     opacity 320ms ease;
-  will-change: transform;
+  will-change: left, top, transform;
 }
 
 .fairy-eye-dock {
@@ -40,12 +41,12 @@
      缓动与锚点的位移保持一致，两者同时起停，
      视觉上才是"一边缩小一边滑过去"的连续动作。 */
   --fairy-eye-scale: 1;
+  flex-shrink: 0;
   transform: scale(var(--fairy-eye-scale));
   transform-origin: center center;
   transition:
     transform 620ms cubic-bezier(0.4, 0, 0.2, 1),
     filter 620ms ease;
-  margin: 0 auto;
   will-change: transform;
 }
 
@@ -58,7 +59,7 @@
   flex-shrink: 0;
 }
 
-/* 窗口偏窄时等比收缩，避免压住上方内容 */
+/* 窗口偏窄/偏矮时等比收缩，避免压住上方内容或底部输入框 */
 @media (max-height: 760px) {
   .fairy-eye-hero-slot {
     width: 258px;
@@ -98,15 +99,15 @@
    光源偏到眼睛旁边的原因。
    改用 vw / vh 后，两处解析出的都是视口尺寸的倍数，才真正同源。 */
 [data-fairy-view='hero'] {
-  --fairy-eye-x: 50vw;
-  /* 44vh 是原始位置；眼睛放大到 360px 后往下移半个半径（90px），
+  --fairy-eye-x: 50%;
+  /* 44% 是原始位置；眼睛放大到 360px 后往下移半个半径（90px），
      让大眼的视觉重心不至于压住上方内容。 */
-  --fairy-eye-y: calc(44vh + 90px);
+  --fairy-eye-y: calc(44% + 90px);
 }
 
 [data-fairy-view='docked'] {
-  --fairy-eye-x: clamp(72px, 12vw, 200px);
-  --fairy-eye-y: 40vh;
+  --fairy-eye-x: clamp(64px, 10%, 160px);
+  --fairy-eye-y: 40%;
 }
 
 /* 窄窗口时输入框几乎占满宽度，左侧空间不足。
@@ -114,39 +115,34 @@
    这样背景光源读到的仍是同一组变量，会跟着一起移动。 */
 @media (max-width: 900px) {
   [data-fairy-view='docked'] {
-    --fairy-eye-x: 88px;
-    --fairy-eye-y: 22vh;
+    --fairy-eye-x: 64px;
+    --fairy-eye-y: 22%;
   }
 }
 
 /* ── 锚点定位：两态共用同一套公式 ───────────────────
-   分层拆开看：
-     1. translate(-50%, -50%) —— 把锚点自身中心对齐到它的定位点
-        （left:50% / top:50%，即容器中心）。这两个 50% 用在这里是正确的，
-        因为就是要按元素自身尺寸做居中。
-     2. translate(基准 - 容器中心) —— 从容器中心挪到目标位置。
-        水平：变量是 vw / px，容器中心是 50vw。
-        垂直：变量是 vh，容器中心必须写 50vh，
-              不能写 50%（那会按锚点自身高度解析，位移全错）。
-     3. translate(拖拽增量) —— 用户拖动产生的相对偏移。
-
-   之前光源偏、眼睛也偏，就是因为三个 translate 混用了 % 和绝对单位。 */
+   left / top 与背景 radial-gradient 的 at 坐标同为相对 CoworkView 容器的坐标系，
+   因此侧边栏展开/收起或窗口缩放时，眼睛与光晕始终严格重合，
+   对话态小眼也不会被左侧边栏裁切。 */
 [data-fairy-eye-dock] .fairy-eye-dock-anchor {
-  top: 50%;
+  left: var(--fairy-eye-x, 50%);
+  top: var(--fairy-eye-y, 44%);
   bottom: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
   transform: translate(-50%, -50%)
-    translate(calc(var(--fairy-eye-x) - 50vw), calc(var(--fairy-eye-y) - 50vh))
     translate(var(--fairy-eye-drag-x, 0px), var(--fairy-eye-drag-y, 0px));
-  /* 可点击区只围住眼睛本体：
-     内容按 240 渲染后整体缩放到 0.3167，视觉约 76px。
-     这里把热区收到视觉尺寸附近，
-     否则 240px 的透明方块会挡住周围一大片界面。 */
+  /* 可点击区只围住眼睛本体（圆形）：
+     内容按 240 渲染后整体缩放，热区贴合眼球视觉范围，
+     避免方形透明边角挡住周围界面。 */
   width: var(--fairy-eye-hit, 240px);
   height: var(--fairy-eye-hit, 240px);
 }
 
 [data-fairy-eye-dock='hero'] .fairy-eye-dock-anchor {
-  --fairy-eye-hit: 360px;
+  --fairy-eye-hit: 288px;
 }
 
 [data-fairy-eye-dock='docked'] .fairy-eye-dock-anchor {
@@ -181,10 +177,12 @@
   pointer-events: none;
 }
 
-/* 首页大眼要能右键打开思考强度菜单，必须接收指针事件。
-   它只占自己那 240px 的方块，不会挡住周围交互。
-   docked 态仍按上面的规则走（等缩放动画落定后由 data-draggable 放开）。 */
+/* 首页大眼默认不拦截鼠标；仅当当前模型支持右键思考强度菜单时才开放圆形热区 */
 [data-fairy-eye-dock='hero'] .fairy-eye-dock-anchor {
+  pointer-events: none;
+}
+
+[data-fairy-eye-dock='hero'] .fairy-eye-dock-anchor[data-has-context-menu='true'] {
   pointer-events: auto;
 }
 
@@ -242,6 +240,36 @@ html.fairy-eye-dragging * {
 
 html.fairy-eye-dragging .fairy-eye-dock-anchor {
   transition: none !important;
+}
+
+/* 矮窗口下同步缩小首页大眼、热区并上收重心，与 .fairy-eye-hero-slot 保持一致
+   （必须写在基础规则之后，才能按 CSS 层叠顺序生效） */
+@media (max-height: 760px) {
+  [data-fairy-view='hero'] {
+    --fairy-eye-y: calc(44% + 45px);
+  }
+
+  [data-fairy-eye-dock='hero'] .fairy-eye-dock-anchor {
+    --fairy-eye-hit: 220px;
+  }
+
+  [data-fairy-eye-dock='hero'] .fairy-eye-dock {
+    --fairy-eye-scale: 1.075;
+  }
+}
+
+@media (max-height: 640px) {
+  [data-fairy-view='hero'] {
+    --fairy-eye-y: calc(42% + 16px);
+  }
+
+  [data-fairy-eye-dock='hero'] .fairy-eye-dock-anchor {
+    --fairy-eye-hit: 176px;
+  }
+
+  [data-fairy-eye-dock='hero'] .fairy-eye-dock {
+    --fairy-eye-scale: 0.825;
+  }
 }
 
 /* 开「减少动态效果」时不做位移动画，直接切换 */

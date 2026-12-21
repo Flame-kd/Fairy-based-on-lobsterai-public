@@ -7894,7 +7894,7 @@ const CoworkSessionDetail: React.FC<CoworkSessionDetailProps> = ({
       <div
         ref={promptInputAreaRef}
         className={`relative shrink-0 ${COWORK_DETAIL_GUTTER_CLASS} ${
-          isArtifactPanelExpanded ? 'z-50 bg-background pb-2 pt-1' : 'pb-1 pt-0'
+          isArtifactPanelExpanded ? 'z-50 bg-background pb-2 pt-1' : 'z-30 pb-1 pt-0'
         } ${isArtifactPanelExpanded && isExpandedPromptInputHidden ? 'hidden' : ''}`}
       >
         {isArtifactPanelExpanded && !isExpandedPromptInputHidden && (
@@ -8148,7 +8148,7 @@ const CoworkSessionDetail: React.FC<CoworkSessionDetailProps> = ({
         className={`${
           artifactPanelIsOverlay
             ? 'absolute inset-x-0 top-0 z-40 overflow-hidden bg-background'
-            : 'h-full shrink-0 overflow-hidden'
+            : 'relative z-30 h-full shrink-0 overflow-hidden'
         } ${
           isArtifactPanelTransitioning
             ? 'transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none'

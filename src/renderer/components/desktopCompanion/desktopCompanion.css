@@ -64,6 +64,19 @@ svg { flex-shrink: 0; }
 /* The brand mark stays still while working; a small badge carries the status. */
 .companion-character > .lobster-mark { transform-origin: 50% 50%; transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1), filter 0.3s ease; }
 .companion-character[data-kind="brand"][data-mood="snooze"] > .lobster-mark { filter: saturate(0.15); }
+.companion-character > .companion-fairy-eye {
+  transform-origin: 50% 50%;
+  transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1), filter 0.3s ease;
+  /* 收紧外发光阴影，避免在 60x60 透明悬浮球窗口边缘被裁切 */
+  filter: drop-shadow(0 0 6px rgba(52, 96, 240, 0.48));
+}
+.companion-character > .companion-fairy-eye .fz3-eye-ring {
+  border-width: 1.5px;
+  box-shadow: 0 0 6px rgba(120, 200, 255, 0.45), inset 0 0 4px rgba(150, 220, 255, 0.3);
+}
+.companion-character[data-kind="brand"][data-mood="snooze"] > .companion-fairy-eye {
+  filter: saturate(0.15) drop-shadow(0 0 4px rgba(52, 96, 240, 0.2));
+}
 .companion-character[data-kind="brand"] .character-badge { right: -3px; top: -3px; width: 16px; height: 16px; border-width: 1.5px; font-size: 10px; }
 .companion-character[data-kind="brand"] .character-badge svg { width: 9px; height: 9px; }
 .companion-character[data-kind="image"][data-mood="curious"] > img { transform: rotate(-6deg); transition: transform 0.2s; }
@@ -124,8 +137,11 @@ svg { flex-shrink: 0; }
   transform: translateY(-2px) rotate(var(--drag-tilt, 0deg));
 }
 /* A file coming near: the disc leans in; over it: the disc opens up to take it. */
-.orb-button .companion-character[data-kind="brand"][data-mood="curious"] > .lobster-mark { transform: scale(1.06); }
-.orb-button .companion-character[data-kind="brand"][data-mood="catch"] > .lobster-mark { transform: scale(1.14); }
+.orb-button .companion-character[data-kind="brand"][data-mood="curious"] > .lobster-mark,
+.orb-button .companion-character[data-kind="brand"][data-mood="curious"] > .companion-fairy-eye { transform: scale(1.06); }
+.orb-button .companion-character[data-kind="brand"][data-mood="catch"] > .lobster-mark,
+.orb-button .companion-character[data-kind="brand"][data-mood="catch"] > .companion-fairy-eye { transform: scale(1.14); }
+.orb-button[data-moving="true"] .companion-character[data-kind="brand"] > .companion-fairy-eye { transform: scale(0.96); }
 
 /* ── Screenshot selection ─────────────────────────────── */
 

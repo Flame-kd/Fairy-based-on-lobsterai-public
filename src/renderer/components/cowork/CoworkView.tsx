@@ -289,14 +289,17 @@ const CoworkView: React.FC<CoworkViewProps> = ({
     const field = root.querySelector<HTMLElement>(
       'textarea, input[type="text"], [contenteditable="true"], [role="textbox"]'
     );
-    if (!field) return;
+    if (!field) {
+      setHasDraftText(false);
+      return;
+    }
     const text =
       field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement
         ? field.value
         : (field.textContent ?? '');
     const next = text.trim().length > 0;
     setHasDraftText(prev => (prev === next ? prev : next));
-  }, [isStreaming]);
+  }, [isStreaming, currentSession?.id]);
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
   const enterpriseAccountContext = useSelector(selectEnterpriseAccountContext);
   const isEnterpriseAccount = useSelector(selectIsEnterpriseAccount);
@@ -1278,7 +1281,7 @@ const CoworkView: React.FC<CoworkViewProps> = ({
       />
 
       {currentSession ? (
-        <div className="relative z-10 flex-1 flex flex-col h-full">
+        <div className="relative flex-1 flex flex-col h-full">
           {engineStatusBanner}
           <CoworkSessionDetail
             onManageSkills={() => onShowSkills?.()}
@@ -1296,7 +1299,7 @@ const CoworkView: React.FC<CoworkViewProps> = ({
         </div>
       ) : (
         <ArtifactFileShareProvider sessionId={homePanel.sessionId}>
-          <div className="relative z-10 flex flex-1 flex-col h-full overflow-hidden">
+          <div className="relative flex flex-1 flex-col h-full overflow-hidden">
             {/* Engine status banner for non-blocking states */}
             {engineStatusBanner}
 
@@ -1425,7 +1428,7 @@ const CoworkView: React.FC<CoworkViewProps> = ({
                   className={`${
                     homePanel.layout.artifactPanelIsOverlay
                       ? 'absolute inset-x-0 top-0 z-40 overflow-hidden bg-background'
-                      : 'h-full shrink-0 overflow-hidden'
+                      : 'relative z-30 h-full shrink-0 overflow-hidden'
                   } ${
                     homePanel.isArtifactPanelTransitioning
                       ? 'transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none'

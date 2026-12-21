@@ -9,15 +9,17 @@ import {
 } from '../../../shared/desktopCompanion/constants';
 import { COMPANION_SKINS, type CompanionSkin, CompanionSkinKind } from '../../../shared/desktopCompanion/skins';
 import { i18nService } from '../../services/i18n';
+import FairyEye from '../common/FairyEye';
 import { SETTINGS_DESCRIPTION_TEXT, SETTINGS_ITEM_TITLE_TEXT } from '../settings/settingsTypography';
-import LobsterMark from './mascot/LobsterMark';
 import SelectionToolbarSettings from './SelectionToolbarSettings';
 import { useDesktopCompanionState } from './useDesktopCompanionState';
 
 type ToggleKey = 'enabled' | 'selectionToolbar' | 'contextHints';
 
 function SkinPreview({ skin }: { skin: CompanionSkin }) {
-  if (skin.kind === CompanionSkinKind.Brand || !skin.asset) return <LobsterMark size={32} />;
+  if (skin.kind === CompanionSkinKind.Brand || !skin.asset) {
+    return <FairyEye mood="relaxed_mode" size={36} tearEnabled={false} />;
+  }
   return <img src={skin.asset} alt="" className="h-11 w-11 object-contain" draggable={false} />;
 }
 

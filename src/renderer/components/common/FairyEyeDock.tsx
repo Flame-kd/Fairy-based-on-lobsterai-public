@@ -87,7 +87,12 @@ const FairyEyeDock: React.FC<FairyEyeDockProps> = ({
     startY: number;
     originX: number;
     originY: number;
+    baseX: number;
+    baseY: number;
+    target: HTMLDivElement;
   } | null>(null);
+  // 锚点 DOM 引用：窗口缩小时用于把已有拖拽偏移夹回可视区内
+  const anchorRef = React.useRef<HTMLDivElement | null>(null);
   // 用 ref 同步当前偏移，供 window 上的事件回调读取最新值
   const dragOffsetRef = React.useRef({ x: 0, y: 0 });
   // 右键思考强度菜单：记录打开位置（视口坐标），null 表示关闭
@@ -128,13 +133,19 @@ const FairyEyeDock: React.FC<FairyEyeDockProps> = ({
 
   const canDrag = docked && settled;
 
-  // 拖拽期间禁用全局选中与光标样式
-  React.useEffect(() => {
-    if (!dragRef.current) return;
-    const root = document.documentElement;
-    root.classList.add(DRAG_BODY_CLASS);
-    return () => root.classList.remove(DRAG_BODY_CLASS);
-  }, [drag]);
+  const endDrag = React.useCallback(() => {
+    const state = dragRef.current;
+    if (!state) return;
+    dragRef.current = null;
+    try {
+      if (state.target.hasPointerCapture(state.pointerId)) {
+        state.target.releasePointerCapture(state.pointerId);
+      }
+    } catch {
+      // 合成事件或节点卸载时忽略
+    }
+    document.documentElement.classList.remove(DRAG_BODY_CLASS);
+  }, []);
 
   const handlePointerDown = React.useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
@@ -144,71 +155,124 @@ const FairyEyeDock: React.FC<FairyEyeDockProps> = ({
       // 阻止默认行为：避免浏览器把它当成文本选区的起点
       event.preventDefault();
 
+      const target = event.currentTarget;
+      const rect = target.getBoundingClientRect();
+      const originX = dragOffsetRef.current.x;
+      const originY = dragOffsetRef.current.y;
+      // 以锚点当前视觉中心反推基准坐标，确保拖拽限幅与视口边界精确对齐
+      const baseX = rect.left + rect.width / 2 - originX;
+      const baseY = rect.top + rect.height / 2 - originY;
+
       dragRef.current = {
         pointerId: event.pointerId,
         startX: event.clientX,
         startY: event.clientY,
-        originX: dragOffsetRef.current.x,
-        originY: dragOffsetRef.current.y,
+        originX,
+        originY,
+        baseX,
+        baseY,
+        target,
       };
 
-      // 全局禁用选中，双保险
+      try {
+        target.setPointerCapture(event.pointerId);
+      } catch {
+        // 某些合成事件不支持 pointer capture，仍由 window 监听兜底
+      }
+
+      // 全局禁用选中
       document.documentElement.classList.add(DRAG_BODY_CLASS);
     },
     [canDrag]
   );
 
-  // window 级监听：指针离开热区后仍能继续拖动
+  // window 级监听：指针离开热区后仍能继续拖动，窗口失焦或按键释放时兜底结束
   React.useEffect(() => {
     const onMove = (event: PointerEvent) => {
       const state = dragRef.current;
       if (!state || state.pointerId !== event.pointerId) return;
+      if ((event.buttons & 1) === 0) {
+        endDrag();
+        return;
+      }
       event.preventDefault();
 
       const nextX = state.originX + (event.clientX - state.startX);
       const nextY = state.originY + (event.clientY - state.startY);
 
-      const limitX = window.innerWidth / 2 - DRAG_EDGE_MARGIN;
-      const limitY = window.innerHeight / 2 - DRAG_EDGE_MARGIN;
+      const minX = DRAG_EDGE_MARGIN - state.baseX;
+      const maxX = Math.max(minX, window.innerWidth - DRAG_EDGE_MARGIN - state.baseX);
+      const minY = DRAG_EDGE_MARGIN - state.baseY;
+      const maxY = Math.max(minY, window.innerHeight - DRAG_EDGE_MARGIN - state.baseY);
 
       setDrag({
-        x: Math.max(-limitX, Math.min(limitX, nextX)),
-        y: Math.max(-limitY, Math.min(limitY, nextY)),
+        x: Math.max(minX, Math.min(maxX, nextX)),
+        y: Math.max(minY, Math.min(maxY, nextY)),
       });
     };
 
     const onUp = (event: PointerEvent) => {
       const state = dragRef.current;
       if (!state || state.pointerId !== event.pointerId) return;
-      dragRef.current = null;
-      document.documentElement.classList.remove(DRAG_BODY_CLASS);
+      endDrag();
+    };
+
+    const onBlur = () => {
+      endDrag();
     };
 
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
-      document.documentElement.classList.remove(DRAG_BODY_CLASS);
+      window.removeEventListener('blur', onBlur);
+      endDrag();
     };
-  }, []);
+  }, [endDrag]);
+
+  // 窗口缩小时把已拖拽的对话态小眼夹回可视区，避免留在窗外
+  React.useEffect(() => {
+    if (!docked) return;
+    const onResize = () => {
+      const el = anchorRef.current;
+      const current = dragOffsetRef.current;
+      if (!el || (current.x === 0 && current.y === 0)) return;
+      const rect = el.getBoundingClientRect();
+      const baseX = rect.left + rect.width / 2 - current.x;
+      const baseY = rect.top + rect.height / 2 - current.y;
+      const minX = DRAG_EDGE_MARGIN - baseX;
+      const maxX = Math.max(minX, window.innerWidth - DRAG_EDGE_MARGIN - baseX);
+      const minY = DRAG_EDGE_MARGIN - baseY;
+      const maxY = Math.max(minY, window.innerHeight - DRAG_EDGE_MARGIN - baseY);
+      const nextX = Math.max(minX, Math.min(maxX, current.x));
+      const nextY = Math.max(minY, Math.min(maxY, current.y));
+      if (nextX !== current.x || nextY !== current.y) {
+        setDrag({ x: nextX, y: nextY });
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [docked]);
 
   return (
     <div
       aria-hidden="true"
       data-fairy-eye-dock={docked ? 'docked' : 'hero'}
-      /* z-index 必须高于对话内容层（content 那一层是 z-10）：
-         否则眼睛虽然在视觉上浮着，命中测试却会被上面的内容层吃掉，
-         鼠标永远碰不到眼睛，也就不会有抓手光标、更谈不上拖拽。
-         眼睛本身是 pointer-events: none，只在可拖拽时才局部放开，
-         所以提到最上层不会挡住下面任何交互。 */
-      className="pointer-events-none absolute inset-0 z-[40]"
+      /* z-index 位于主内容画布/消息区（z-10）之上、输入区/弹窗/侧栏面板（z-30+）之下：
+         - 在首页空白画布和会话留白区上，鼠标可直接命中眼睛（右键菜单 / 拖拽）
+         - 任何输入区下拉菜单（如模型选择器、+ 菜单）或产物面板展开时，都会自然压在眼睛之上，
+           不会被眼睛遮挡或截走鼠标事件 */
+      className="pointer-events-none absolute inset-0 z-[20]"
     >
       <div
+        ref={anchorRef}
         className="fairy-eye-dock-anchor"
         data-draggable={canDrag ? 'true' : undefined}
+        data-has-context-menu={thinkingMenu ? 'true' : undefined}
         /* 这里不再写 --fairy-eye-drag-*：
            拖拽偏移已由父级（CoworkView 根节点）统一持有并写入，
            锚点作为子节点直接继承，和背景读到的是同一个值。

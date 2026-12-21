@@ -7,6 +7,8 @@
  * 这个组件是自包含的：只依赖 CSS 变量，不读取任何宿主 DOM 结构，
  * 因此在 LobsterAI 里可以固定定位到任意位置。
  */
+import './fairyEye.css';
+
 import React from 'react';
 
 import { FAIRY_EYE_SVG } from './fairyEyeSvg';
@@ -72,6 +74,28 @@ const prefersReducedMotion = (): boolean => {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 };
 
+/** 仅对 <defs> 内的渐变/裁切 ID 加实例前缀，避免多实例同屏渲染时发生 ID 冲突 */
+const SVG_DEFS_IDS = [
+  'outer-gradient',
+  'sclera-halo-gradient',
+  'outer-halo-gradient',
+  'highlight-halo-gradient',
+  'fz3-lid-cover-clip',
+] as const;
+
+const scopeSvgDefsIds = (svg: string, prefix: string): string => {
+  let scoped = svg;
+  for (const id of SVG_DEFS_IDS) {
+    const nextId = `${prefix}-${id}`;
+    scoped = scoped
+      .split(`id="${id}"`)
+      .join(`id="${nextId}"`)
+      .split(`url(#${id})`)
+      .join(`url(#${nextId})`);
+  }
+  return scoped;
+};
+
 const FairyEye: React.FC<FairyEyeProps> = ({
   mood = 'idle',
   size = 64,
@@ -81,6 +105,11 @@ const FairyEye: React.FC<FairyEyeProps> = ({
   className,
   style,
 }) => {
+  const rawId = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const eyeSvg = React.useMemo(
+    () => scopeSvgDefsIds(FAIRY_EYE_SVG, `fz3-${rawId}`),
+    [rawId],
+  );
   // 底层实际渲染的状态：过渡期间停留在旧值，让旧画面留在底层
   const [displayMood, setDisplayMood] = React.useState<FairyEyeMood>(mood);
   // 是否正在播放碎裂过渡
@@ -134,7 +163,7 @@ const FairyEye: React.FC<FairyEyeProps> = ({
       <span
         className="fz3-eye-svg"
         // SVG 是静态可信内容（本地打包资源），不是用户输入
-        dangerouslySetInnerHTML={{ __html: FAIRY_EYE_SVG }}
+        dangerouslySetInnerHTML={{ __html: eyeSvg }}
       />
       {displayMood === 'working' && <span className="fz3-eye-scan" />}
       {displayMood === 'done' && <span className="fz3-eye-flash" />}
@@ -155,7 +184,7 @@ const FairyEye: React.FC<FairyEyeProps> = ({
             ]
               .filter(Boolean)
               .join(' ')}
-            dangerouslySetInnerHTML={{ __html: FAIRY_EYE_SVG }}
+            dangerouslySetInnerHTML={{ __html: eyeSvg }}
           />
           <span
             className={[
@@ -166,7 +195,7 @@ const FairyEye: React.FC<FairyEyeProps> = ({
             ]
               .filter(Boolean)
               .join(' ')}
-            dangerouslySetInnerHTML={{ __html: FAIRY_EYE_SVG }}
+            dangerouslySetInnerHTML={{ __html: eyeSvg }}
           />
         </>
       )}
@@ -180,7 +209,7 @@ const FairyEye: React.FC<FairyEyeProps> = ({
           className="fz3-eye-svg fz3-eye-svg--incoming"
           data-incoming-mood={overlayMood}
           data-relaxed-mode={overlayRelaxed ? 'true' : undefined}
-          dangerouslySetInnerHTML={{ __html: FAIRY_EYE_SVG }}
+          dangerouslySetInnerHTML={{ __html: eyeSvg }}
         />
       )}
     </div>

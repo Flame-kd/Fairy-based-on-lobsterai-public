@@ -3,9 +3,27 @@ import { type CSSProperties } from 'react';
 
 import { computePetAtlasLayout, type PetAction } from '../../../../shared/desktopCompanion/petAtlas';
 import { CompanionSkinKind, getCompanionSkin } from '../../../../shared/desktopCompanion/skins';
+import FairyEye, { type FairyEyeMood } from '../../common/FairyEye';
 import { CompanionMood } from './companionMood';
-import LobsterMark from './LobsterMark';
 import PetAtlasPlayer, { type LoadedPetAtlas } from './PetAtlasPlayer';
+
+function toFairyEyeMood(mood: CompanionMood): FairyEyeMood {
+  switch (mood) {
+    case CompanionMood.Working:
+      return 'working_mode';
+    case CompanionMood.Curious:
+    case CompanionMood.Catch:
+    case CompanionMood.Attention:
+    case CompanionMood.Error:
+      return 'thinking';
+    case CompanionMood.Done:
+      return 'done';
+    case CompanionMood.Snooze:
+    case CompanionMood.Idle:
+    default:
+      return 'relaxed_mode';
+  }
+}
 
 interface CompanionCharacterProps {
   skin: string;
@@ -62,7 +80,13 @@ export default function CompanionCharacter({
         '--drag-tilt': `${dragTiltDeg}deg`,
       } as CSSProperties}
     >
-      {definition.kind === CompanionSkinKind.Brand && <LobsterMark size={size} />}
+      {definition.kind === CompanionSkinKind.Brand && (
+        <FairyEye
+          mood={toFairyEyeMood(mood)}
+          size={size}
+          className="companion-fairy-eye"
+        />
+      )}
       {showingAtlas && atlas && action && atlasLayout && (
         <PetAtlasPlayer
           atlas={atlas}

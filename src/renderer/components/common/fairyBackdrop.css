@@ -58,7 +58,7 @@
   inset: 0;
   background: radial-gradient(
     ellipse 52% 46%
-      at calc(var(--fairy-eye-x, 50vw) + var(--fairy-eye-drag-x, 0px))
+      at calc(var(--fairy-eye-x, 50%) + var(--fairy-eye-drag-x, 0px))
         calc(var(--fairy-eye-y, 44%) + var(--fairy-eye-drag-y, 0px)),
     rgba(87, 232, 255, 0.18) 0%,
     rgba(72, 150, 245, 0.13) 26%,
@@ -77,7 +77,7 @@
   inset: 0;
   background: radial-gradient(
     ellipse 88% 78%
-      at calc(var(--fairy-eye-x, 50vw) + var(--fairy-eye-drag-x, 0px))
+      at calc(var(--fairy-eye-x, 50%) + var(--fairy-eye-drag-x, 0px))
         calc(var(--fairy-eye-y, 44%) + var(--fairy-eye-drag-y, 0px)),
     rgba(49, 69, 214, 0.16) 0%,
     rgba(35, 51, 160, 0.12) 38%,

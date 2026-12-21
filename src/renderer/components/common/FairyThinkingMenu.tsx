@@ -41,7 +41,8 @@ const FairyThinkingMenu: React.FC<FairyThinkingMenuProps> = ({
   const levels = getModelThinkingLevels(config);
   const supportsOff = levels.includes(ModelThinkingLevel.Off);
   const enabledLevels = levels.filter(level => level !== ModelThinkingLevel.Off);
-  const thinkingEnabled = (selectedLevel ?? config.defaultLevel) !== ModelThinkingLevel.Off;
+  const effectiveLevel = selectedLevel ?? config.defaultLevel;
+  const thinkingEnabled = effectiveLevel !== ModelThinkingLevel.Off;
   const enabledFallback = config.defaultLevel !== ModelThinkingLevel.Off
     ? config.defaultLevel
     : enabledLevels[0];
@@ -121,7 +122,7 @@ const FairyThinkingMenu: React.FC<FairyThinkingMenuProps> = ({
       </div>
       <div className="p-1.5 pt-0.5">
         {enabledLevels.map((level) => {
-          const selected = selectedLevel === level;
+          const selected = effectiveLevel === level;
           return (
             <button
               key={level}
