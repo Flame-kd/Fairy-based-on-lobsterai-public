@@ -1,3 +1,4 @@
+import { ViewfinderCircleIcon } from '@heroicons/react/24/outline';
 import type { CoworkBrowserAnnotationMessageBatch } from '@shared/cowork/browserAnnotations';
 import type { CoworkLocalInput } from '@shared/cowork/inputAttachments';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,6 +16,7 @@ import {
 } from '../../../shared/desktopCompanion/constants';
 import {
   type CompanionContextAction,
+  CompanionContextActionId,
   CompanionContextActionKind,
   resolveCompanionContextActions,
 } from '../../../shared/desktopCompanion/contextActions';
@@ -351,6 +353,35 @@ export default function CompanionComposer() {
     }
   }, [api, dispatch, showToast]);
 
+  // The screenshot question used to live in the hover launcher; it now sits on
+  // the composer toolbar beside the model selector.
+  const startScreenshot = useCallback(async () => {
+    if (runningContextActionRef.current) return;
+    runningContextActionRef.current = true;
+    try {
+      const result = await api.runContextAction({ actionId: CompanionContextActionId.UniversalScreenshot });
+      if (!result.success && result.error) showToast(result.error);
+    } catch (error) {
+      console.error('[CompanionComposer] failed to start the screenshot question', error);
+      showToast(t('desktopCompanionScreenshotFailed'));
+    } finally {
+      runningContextActionRef.current = false;
+    }
+  }, [api, showToast]);
+
+  const screenshotButton = (
+    <button
+      type="button"
+      disabled={!ready}
+      onClick={() => { void startScreenshot(); }}
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-secondary transition-colors hover:bg-surface-raised hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-50"
+      title={t('desktopCompanionScreenshot')}
+      aria-label={t('desktopCompanionScreenshot')}
+    >
+      <ViewfinderCircleIcon className="h-[18px] w-[18px]" aria-hidden="true" />
+    </button>
+  );
+
   const handleDismissClipboard = useCallback((fingerprint: string) => {
     void api.dismissContextClipboard(fingerprint).catch(error => {
       console.error('[CompanionComposer] failed to dismiss clipboard context', error);
@@ -404,6 +435,7 @@ export default function CompanionComposer() {
             onLoginPromptVisibilityChange={api.setPanelLoginVisible}
             onManageSkills={openSkills}
             onManageKits={openKits}
+            narrowModelAccessory={screenshotButton}
             onGoalCommand={command => submit(command)}
           />
         </div>

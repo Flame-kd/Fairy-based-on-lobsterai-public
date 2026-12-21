@@ -519,6 +519,8 @@ interface CoworkPromptInputProps {
    * sharing one toolbar. The prompt starts as a single line and grows with its content.
    */
   narrow?: boolean;
+  /** Extra control rendered right after the narrow model selector (e.g. the companion's screenshot button). */
+  narrowModelAccessory?: React.ReactNode;
   /**
    * When true, dragging files anywhere onto the page attaches them to this
    * composer and shows a full-page drop overlay instead of restricting drops
@@ -567,6 +569,7 @@ const CoworkPromptInput = React.forwardRef<CoworkPromptInputRef, CoworkPromptInp
       showNewUserWelcomeLoginOverlay = false,
       onLoginPromptVisibilityChange,
       narrow = false,
+      narrowModelAccessory,
       enablePageFileDrop = false,
       analyticsSurface,
     } = props;
@@ -4235,6 +4238,7 @@ const CoworkPromptInput = React.forwardRef<CoworkPromptInputRef, CoworkPromptInp
                   {voiceRecordingUiState.showLargeInputControls && customMediaModelPill}
                   {narrow && voiceRecordingUiState.showLargeInputControls && homeContextSelectors}
                   {narrow && voiceRecordingUiState.showLargeModelSelector && largeModelSelector}
+                  {narrow && voiceRecordingUiState.showLargeModelSelector && narrowModelAccessory}
                 </div>
                 <div className={`flex ${narrow ? 'shrink-0' : 'min-w-0'} items-center ${largeToolbarControlGapClass}`}>
                   {contextUsageControl && <div className="shrink-0">{contextUsageControl}</div>}
