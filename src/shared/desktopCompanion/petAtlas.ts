@@ -154,8 +154,6 @@ export interface PetActionResolutionInput {
   dragDirection: PetDragDirection;
   landing: boolean;
   hovering: boolean;
-  launcherOpen: boolean;
-  panelOpen: boolean;
   reducedMotion: boolean;
   hoverBeat: PetHoverBeat;
 }
@@ -175,7 +173,7 @@ export function resolvePetAction(input: PetActionResolutionInput): PetAction | n
 
   if (input.landing) return null;
 
-  if (input.hovering || (input.launcherOpen && !input.panelOpen)) {
+  if (input.hovering) {
     return input.hoverBeat === PetHoverBeat.Jumping ? PetAction.Jumping : PetAction.Waving;
   }
 

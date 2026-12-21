@@ -2,7 +2,6 @@ import { describe, expect, test } from 'vitest';
 
 import { CompanionAppCategory } from './appCategories';
 import {
-  activeFileActionCopyKeys,
   clipboardTextPromptKey,
   COMPANION_MAX_CONTEXT_ACTIONS,
   CompanionContextActionId,
@@ -19,7 +18,6 @@ import {
   looksLikeSecretText,
   parseLocalFileReference,
   resolveCompanionContextActions,
-  resolveCompanionLauncherContextAction,
   shortenContextFileName,
   supportsActiveFileInspection,
 } from './contextActions';
@@ -31,14 +29,6 @@ const SHEET_FILE: DesktopCompanionContextFile = {
   name: 'Q3-Sales-Report-2026.xlsx',
   kind: CompanionFileKind.Spreadsheet,
   isDirectory: false,
-  isImage: false,
-};
-
-const FOLDER_FILE: DesktopCompanionContextFile = {
-  path: '/Users/alice/Downloads',
-  name: 'Downloads',
-  kind: CompanionFileKind.Folder,
-  isDirectory: true,
   isImage: false,
 };
 
@@ -54,7 +44,6 @@ describe('resolveCompanionContextActions', () => {
         clipboard: { kind: CompanionContextClipboardKind.Image, fingerprint: 'img:1', width: 200, height: 120 },
       };
       expect(resolveCompanionContextActions(snapshot, category)).toEqual([]);
-      expect(resolveCompanionLauncherContextAction(snapshot)).toBeNull();
     }
   });
 
@@ -156,26 +145,6 @@ describe('resolveCompanionContextActions', () => {
     ]);
   });
 
-  test('hover launcher surfaces only a concrete active file/folder and stays clean otherwise', () => {
-    expect(resolveCompanionLauncherContextAction(null)).toBeNull();
-    expect(resolveCompanionLauncherContextAction({
-      capturedAt: 1000,
-      appId: 'com.google.Chrome',
-      category: CompanionAppCategory.Browser,
-      clipboard: { kind: CompanionContextClipboardKind.Image, fingerprint: 'img:1', width: 200, height: 200 },
-    })).toBeNull();
-    expect(resolveCompanionLauncherContextAction({
-      capturedAt: 1000,
-      appId: 'com.apple.finder',
-      category: CompanionAppCategory.Files,
-      activeFile: FOLDER_FILE,
-    })).toMatchObject({
-      id: CompanionContextActionId.ActiveFilePrimary,
-      labelKey: activeFileActionCopyKeys(FOLDER_FILE).labelKey,
-      isDirectory: true,
-    });
-  });
-
   test('finds both live P1 actions and static P0 actions by id', () => {
     const snapshot: DesktopCompanionContextSnapshot = {
       capturedAt: 1000,
@@ -198,12 +167,12 @@ describe('context formatting and safety filters', () => {
   test('formats localized labels with file name and clipboard char count', () => {
     const zh = (key: string) => (desktopCompanionTranslations.zh as Record<string, string>)[key] ?? key;
     const en = (key: string) => (desktopCompanionTranslations.en as Record<string, string>)[key] ?? key;
-    const fileAction = resolveCompanionLauncherContextAction({
+    const fileAction = resolveCompanionContextActions({
       capturedAt: 1,
       appId: 'com.microsoft.Excel',
       category: CompanionAppCategory.Spreadsheet,
       activeFile: { ...SHEET_FILE, name: 'Q3预算.xlsx' },
-    })!;
+    })[0];
     expect(formatCompanionContextActionLabel(fileAction, zh)).toBe('分析「Q3预算.xlsx」');
     expect(formatCompanionContextActionLabel(fileAction, en)).toBe('Analyze "Q3预算.xlsx"');
 

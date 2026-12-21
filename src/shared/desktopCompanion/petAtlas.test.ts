@@ -31,8 +31,6 @@ const base: PetActionResolutionInput = {
   dragDirection: PetDragDirection.None,
   landing: false,
   hovering: false,
-  launcherOpen: false,
-  panelOpen: false,
   reducedMotion: false,
   hoverBeat: PetHoverBeat.Waving,
 };
@@ -78,10 +76,9 @@ describe('Codex pet action state machine', () => {
     expect(resolvePetAction({ ...base, mood: 'done' })).toBe(PetAction.Review);
   });
 
-  test('plays only waving and jumping on hover/launcher and prioritizes drag and landing', () => {
+  test('plays only waving and jumping on hover and prioritizes drag and landing', () => {
     expect(resolvePetAction({ ...base, hovering: true, mood: 'working', hoverBeat: PetHoverBeat.Waving })).toBe(PetAction.Waving);
-    expect(resolvePetAction({ ...base, launcherOpen: true, hoverBeat: PetHoverBeat.Jumping })).toBe(PetAction.Jumping);
-    expect(resolvePetAction({ ...base, launcherOpen: true, panelOpen: true, hoverBeat: PetHoverBeat.Waving })).toBeNull();
+    expect(resolvePetAction({ ...base, hovering: true, hoverBeat: PetHoverBeat.Jumping })).toBe(PetAction.Jumping);
     expect(resolvePetAction({ ...base, hovering: true, landing: true })).toBeNull();
     expect(resolvePetAction({ ...base, landing: true, dragDirection: PetDragDirection.Right })).toBe(PetAction.RunningRight);
     expect(resolvePetAction({ ...base, dragDirection: PetDragDirection.Left })).toBe(PetAction.RunningLeft);

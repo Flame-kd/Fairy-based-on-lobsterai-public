@@ -53,7 +53,6 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
   );
 
   const expanded = state.panelVisible || state.result.visible;
-  const launcherOpen = state.stage.kind === DesktopCompanionStageKind.Launcher;
   const { session, pending } = useCompanionSession(state.sessionId, state.panelVisible);
   const status = session?.status ?? null;
   const taskRecord = state.result.recentTasks.find(task => task.sessionId === state.sessionId);
@@ -83,8 +82,6 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
     dragDirection,
     landing,
     hovering,
-    launcherOpen,
-    panelOpen: expanded,
     reducedMotion,
     hoverBeat,
   });
@@ -116,8 +113,8 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
     clearTimeout(dragSettleTimer.current);
   }, []);
 
-  // Reset hover beat choreography whenever hover + launcher ends.
-  const isHoverEngaged = hovering || (launcherOpen && !expanded);
+  // Reset hover beat choreography whenever the pointer leaves the orb.
+  const isHoverEngaged = hovering;
   useEffect(() => {
     if (!isHoverEngaged) {
       setHoverBeat(PetHoverBeat.Waving);

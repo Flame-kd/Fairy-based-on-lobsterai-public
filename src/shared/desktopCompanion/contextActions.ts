@@ -26,7 +26,7 @@ export interface DesktopCompanionContextClipboard {
   height?: number;
 }
 
-/** On-demand context captured when the user explicitly opens the quick panel or hover launcher. */
+/** On-demand context captured when the user explicitly opens the quick panel. */
 export interface DesktopCompanionContextSnapshot {
   capturedAt: number;
   appId: string | null;
@@ -485,17 +485,6 @@ export function resolveCompanionContextActions(
     actions.push(item);
   }
   return actions;
-}
-
-/**
- * The hover launcher stays completely fixed unless a concrete local file or folder
- * is detected in the foreground app — never padded with generic slogans.
- */
-export function resolveCompanionLauncherContextAction(
-  context: DesktopCompanionContextSnapshot | null | undefined,
-): CompanionContextAction | null {
-  if (!context?.activeFile || isContextSuggestionsBlocked(context.category)) return null;
-  return buildActiveFilePrimaryAction(context.activeFile);
 }
 
 /** Finds a static or dynamic action definition by ID for the given context snapshot. */

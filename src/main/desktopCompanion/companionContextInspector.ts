@@ -293,7 +293,7 @@ function rememberBounded(set: Set<string>, value: string): void {
 
 /**
  * On-demand foreground context inspector (zero background polling).
- * Called only when the user opens the quick panel or hover launcher.
+ * Called only when the user opens the quick panel.
  */
 export class CompanionContextInspector {
   private readonly platform: NodeJS.Platform;
@@ -338,7 +338,7 @@ export class CompanionContextInspector {
     rememberBounded(this.consumedFingerprints, fingerprint);
   }
 
-  /** Synchronous fast snapshot used on frame 1 when opening the quick panel or launcher. */
+  /** Synchronous fast snapshot used on frame 1 when opening the quick panel. */
   inspectSync(
     foreground: { appId: string; category: CompanionAppCategory } | null,
     includeClipboard: boolean,

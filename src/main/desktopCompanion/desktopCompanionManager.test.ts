@@ -32,7 +32,6 @@ import { CompanionContextActionId, CompanionContextClipboardKind } from '../../s
 import { CompanionContextMenuIpc, CompanionContextMenuSize } from '../../shared/desktopCompanion/contextMenu';
 import { CompanionFileKind } from '../../shared/desktopCompanion/fileKinds';
 import { LanguageTool, LanguageToolCode, LanguageToolsIpc, SpeechCommand, SpeechStatus, TranslationTarget } from '../../shared/desktopCompanion/languageTools';
-import { CompanionLauncherAction } from '../../shared/desktopCompanion/launcher';
 import {
   COMPANION_PERMISSION_GUIDE_SIZE,
   COMPANION_PERMISSION_INTRO_SIZE,
@@ -245,32 +244,8 @@ function clickMenu(label: string) {
   return menu().find(item => item.label === label)!.click!(null as never, undefined, {} as never);
 }
 
-function hoverOrb(hovering: boolean, sender = orb().webContents) {
-  ipcMain.emit(DesktopCompanionIpc.OrbHover, { sender, senderFrame: sender.mainFrame }, hovering);
-}
-
 function stageWindow() {
   return mocks.windows.find(win => win.surface === DesktopCompanionSurface.Stage && !win.destroyed);
-}
-
-/** A fresh visit: the pointer arrives on the orb and stays as long as its launcher takes to open. */
-function restOnOrb() {
-  if (!orb().visible) orb().emit('ready-to-show');
-  const { x, y, width, height } = orb().bounds;
-  vi.spyOn(screen, 'getCursorScreenPoint').mockReturnValue({ x: x + width / 2, y: y + height / 2 });
-  const faked = vi.isFakeTimers();
-  if (!faked) vi.useFakeTimers();
-  hoverOrb(false);
-  hoverOrb(true);
-  vi.advanceTimersByTime(DesktopCompanionTiming.LauncherOpenDelayMs);
-  if (!faked) vi.useRealTimers();
-}
-
-/** Opens the hover launcher and picks one of its entries. */
-function launch(action: CompanionLauncherAction) {
-  restOnOrb();
-  expect(manager.getState().stage.kind).toBe(DesktopCompanionStageKind.Launcher);
-  invoke(DesktopCompanionIpc.StageCommand, { type: DesktopCompanionStageCommandType.LauncherRun, action }, stageWindow().webContents);
 }
 
 function readyPanel(panel = mocks.windows.at(-1)) {
@@ -1206,7 +1181,7 @@ describe('desktop companion lifecycle', () => {
     expect(orb().bounds.x + orb().bounds.width).toBe(1280);
   });
 
-  test('the context menu holds only what changes the companion itself; what it does is in the hover launcher', () => {
+  test('the context menu holds only what changes the companion itself', () => {
     values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
     create();
     expect(menu().map(item => item.type === 'separator' ? '-' : item.label)).toEqual([
@@ -1229,7 +1204,7 @@ describe('desktop companion lifecycle', () => {
     invoke(DesktopCompanionIpc.SetDraft, {
       prompt: 'Explain this', workingDirectory: '/tasks', attachments: [{ path: '/tasks/a.pdf', name: 'a.pdf' }],
     });
-    launch(CompanionLauncherAction.Screenshot);
+    await invoke(DesktopCompanionIpc.RunContextAction, { actionId: CompanionContextActionId.UniversalScreenshot });
     await vi.waitFor(() => expect(manager.getState().panelVisible).toBe(true));
     expect(manager.getState()).toMatchObject({
       sessionId: null,
@@ -1237,7 +1212,7 @@ describe('desktop companion lifecycle', () => {
     });
     expect(openMain).not.toHaveBeenCalled();
     expect(reportAnalytics).toHaveBeenCalledWith(expect.objectContaining({
-      action: AnalyticsAction.Tool, source: AnalyticsSource.Launcher, tool: 'screenshot', stage: AnalyticsStage.Result, outcome: 'success',
+      action: AnalyticsAction.Tool, source: AnalyticsSource.Panel, tool: 'screenshot', stage: AnalyticsStage.Result, outcome: 'success',
     }));
   });
 
@@ -1248,8 +1223,7 @@ describe('desktop companion lifecycle', () => {
     create();
     invoke(DesktopCompanionIpc.SetDraft, { prompt: 'Keep this', attachments: [] });
     const draft = manager.getState().draft;
-    launch(CompanionLauncherAction.Screenshot);
-    restOnOrb();
+    await invoke(DesktopCompanionIpc.RunContextAction, { actionId: CompanionContextActionId.UniversalScreenshot });
     expect(manager.getState().stage.kind).toBe(DesktopCompanionStageKind.None);
     manager.togglePanel();
     expect(capture).toHaveBeenCalledOnce();
@@ -1267,7 +1241,7 @@ describe('desktop companion lifecycle', () => {
     vi.spyOn(CompanionScreenshotController.prototype, 'capture').mockRejectedValue(new Error('Permission denied'));
     values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
     create();
-    launch(CompanionLauncherAction.Screenshot);
+    await invoke(DesktopCompanionIpc.RunContextAction, { actionId: CompanionContextActionId.UniversalScreenshot });
     await vi.waitFor(() => expect(dialog.showMessageBox).toHaveBeenCalledWith({ type: 'error', message: 'desktopCompanionScreenshotFailed' }));
     expect(manager.getState().panelVisible).toBe(false);
   });
@@ -1278,7 +1252,7 @@ describe('desktop companion lifecycle', () => {
     const capture = vi.spyOn(CompanionScreenshotController.prototype, 'capture');
     values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
     create();
-    launch(CompanionLauncherAction.Screenshot);
+    await invoke(DesktopCompanionIpc.RunContextAction, { actionId: CompanionContextActionId.UniversalScreenshot });
     expect(capture).not.toHaveBeenCalled();
     expect(dialog.showMessageBox).not.toHaveBeenCalled();
     const card = mocks.windows.at(-1);
@@ -1296,7 +1270,7 @@ describe('desktop companion lifecycle', () => {
     vi.mocked(systemPreferences.getMediaAccessStatus).mockReturnValueOnce('denied');
     values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
     create();
-    launch(CompanionLauncherAction.Screenshot);
+    await invoke(DesktopCompanionIpc.RunContextAction, { actionId: CompanionContextActionId.UniversalScreenshot });
     const card = mocks.windows.at(-1);
     await invoke(CompanionPermissionGuideIpc.Close, undefined, card.webContents);
     expect(card.isDestroyed()).toBe(true);
@@ -1310,19 +1284,19 @@ describe('desktop companion lifecycle', () => {
     vi.spyOn(CompanionScreenshotController.prototype, 'capture').mockRejectedValue(new CompanionScreenPermissionError());
     values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
     create();
-    launch(CompanionLauncherAction.Screenshot);
+    await invoke(DesktopCompanionIpc.RunContextAction, { actionId: CompanionContextActionId.UniversalScreenshot });
     await vi.waitFor(() => expect(mocks.windows.at(-1).getBounds()).toMatchObject(COMPANION_PERMISSION_INTRO_SIZE));
     expect(dialog.showMessageBox).not.toHaveBeenCalled();
   });
 
-  test('a full draft does not start a screenshot that would silently lose an attachment', () => {
+  test('a full draft does not start a screenshot that would silently lose an attachment', async () => {
     const capture = vi.spyOn(CompanionScreenshotController.prototype, 'capture');
     values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
     create();
     invoke(DesktopCompanionIpc.SetDraft, {
       attachments: Array.from({ length: 20 }, (_, index) => ({ path: `/tmp/${index}.png`, name: `${index}.png` })),
     });
-    launch(CompanionLauncherAction.Screenshot);
+    await invoke(DesktopCompanionIpc.RunContextAction, { actionId: CompanionContextActionId.UniversalScreenshot });
     expect(capture).not.toHaveBeenCalled();
     expect(manager.getState().draft.attachments).toHaveLength(20);
     expect(dialog.showMessageBox).toHaveBeenCalledWith({ type: 'info', message: 'desktopCompanionScreenshotFull' });
@@ -1934,39 +1908,6 @@ describe('stage: on-demand context and drops', () => {
       filters: [{ name: 'Spreadsheets', extensions: expect.arrayContaining(['xlsx', 'csv']) }],
     }));
     expect(manager.getState().draft.prompt).toBe('desktopCompanionDropAnalyzePrompt');
-  });
-
-  test('hover launcher resolves an active file on demand and opens the panel with it on ContextFile click', async () => {
-    vi.useFakeTimers();
-    contextInspector = new CompanionContextInspector({
-      readClipboard: () => ({ kind: 'empty' }),
-      queryActiveFile: async () => 'file:///Users/alice/Documents/Report.pdf',
-      statPath: target => (target === '/Users/alice/Documents/Report.pdf' ? { isDirectory: false } : null),
-    });
-    values.set(DesktopCompanionStoreKey.Preferences, { enabled: true, contextHints: true });
-    create();
-    orb().emit('ready-to-show');
-    foreground.emit('change', 'com.apple.Preview');
-
-    restOnOrb();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(manager.getState().stage.kind).toBe(DesktopCompanionStageKind.Launcher);
-    expect(manager.getState().context?.activeFile).toMatchObject({
-      path: '/Users/alice/Documents/Report.pdf',
-      name: 'Report.pdf',
-      kind: CompanionFileKind.Pdf,
-    });
-
-    invoke(DesktopCompanionIpc.StageCommand, {
-      type: DesktopCompanionStageCommandType.LauncherRun,
-      action: CompanionLauncherAction.ContextFile,
-    }, stageWindow().webContents);
-    expect(manager.getState().panelVisible).toBe(true);
-    expect(manager.getState().draft.attachments).toEqual([
-      { path: '/Users/alice/Documents/Report.pdf', name: 'Report.pdf', isImage: false, isDirectory: false },
-    ]);
-    expect(manager.getState().draft.prompt).toBe('desktopCompanionDropDigestPrompt');
   });
 
   test('ordinary desktop drags never open a window or replace the current task', () => {
@@ -2855,276 +2796,6 @@ describe('orb menu on macOS', () => {
     vi.advanceTimersByTime(500);
     expect(manager.getState().contextMenu).toBeNull();
     expect(manager.getState().panelVisible).toBe(false);
-  });
-});
-
-describe('hover launcher', () => {
-  const { LauncherOpenDelayMs, LauncherCloseDelayMs, LauncherPollMs } = DesktopCompanionTiming;
-  const stageKind = () => manager.getState().stage.kind;
-  const emitFromStage = (channel: string, value: unknown) => {
-    const { webContents } = stageWindow();
-    ipcMain.emit(channel, { sender: webContents, senderFrame: webContents.mainFrame }, value);
-  };
-
-  beforeEach(() => {
-    vi.useFakeTimers();
-    values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
-  });
-
-  test('resting on the orb opens the launcher beside it; a pointer passing over does not', () => {
-    create();
-    orb().emit('ready-to-show');
-    const { x, y, width, height } = orb().bounds;
-    vi.spyOn(screen, 'getCursorScreenPoint').mockReturnValue({ x: x + width / 2, y: y + height / 2 });
-    hoverOrb(true);
-    vi.advanceTimersByTime(LauncherOpenDelayMs - 1);
-    hoverOrb(false);
-    vi.advanceTimersByTime(LauncherOpenDelayMs * 2);
-    expect(stageKind()).toBe(DesktopCompanionStageKind.None);
-    expect(stageWindow()).toBeUndefined();
-
-    restOnOrb();
-    expect(stageKind()).toBe(DesktopCompanionStageKind.Launcher);
-    const stage = stageWindow();
-    emitFromStage(DesktopCompanionIpc.ResizeSurface, { width: 276, height: 223 });
-    expect(stage.visible).toBe(true);
-    expect(stage.focused).toBe(false);
-    // Toward the middle of the screen, the card's edge on the orb's, its last row level with the orb.
-    expect(stage.bounds).toMatchObject({ width: 276, height: 223 });
-    expect(stage.bounds.x + stage.bounds.width - DesktopCompanionSize.SurfacePad).toBe(x);
-    expect(stage.bounds.y + stage.bounds.height).toBe(y + height + DesktopCompanionSize.SurfacePad / 2);
-    expect(reportAnalytics).toHaveBeenCalledWith(expect.objectContaining({
-      action: AnalyticsAction.Action, source: AnalyticsSource.Launcher, interactionType: Interaction.Open, stage: AnalyticsStage.Shown,
-    }));
-  });
-
-  test('the first hover opens as soon as the renderer measures the menu, even while the page is loading', () => {
-    create();
-    restOnOrb();
-    const stage = stageWindow();
-    vi.spyOn(stage.webContents, 'isLoadingMainFrame').mockReturnValue(true);
-    vi.advanceTimersByTime(1_000);
-    expect(stage.visible).toBe(false);
-
-    emitFromStage(DesktopCompanionIpc.ResizeSurface, { width: 276, height: 221 });
-    expect(stage.visible).toBe(true);
-    expect(stage.focused).toBe(false);
-  });
-
-  test.each([true, false])('a late first load can reveal an unmeasured menu only while still hovered (left: %s)', left => {
-    create();
-    restOnOrb();
-    const stage = stageWindow();
-    const loading = vi.spyOn(stage.webContents, 'isLoadingMainFrame').mockReturnValue(true);
-    vi.advanceTimersByTime(1_000);
-    if (left) {
-      hoverOrb(false);
-      vi.mocked(screen.getCursorScreenPoint).mockReturnValue({ x: 0, y: 0 });
-      vi.advanceTimersByTime(LauncherCloseDelayMs + LauncherPollMs * 2);
-    }
-
-    loading.mockReturnValue(false);
-    stage.webContents.emit('did-finish-load');
-    expect(stage.visible).toBe(false);
-    vi.advanceTimersByTime(1_000);
-    expect(stage.visible).toBe(!left);
-  });
-
-  test('the macOS hover menu floats over full-screen apps and releases that level when a drop replaces it', () => {
-    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
-    create();
-    restOnOrb();
-    const stage = stageWindow();
-    expect(stage.setAlwaysOnTop).toHaveBeenLastCalledWith(true, CompanionWindowLevel.PopUpMenu);
-    expect(stage.setVisibleOnAllWorkspaces).toHaveBeenLastCalledWith(true, {
-      visibleOnFullScreen: true, skipTransformProcessType: true,
-    });
-
-    dragOverOrb(DesktopCompanionFileDragPhase.Enter, [CompanionFileKind.Pdf]);
-    expect(stageKind()).toBe(DesktopCompanionStageKind.Drop);
-    expect(stageWindow()).toBe(stage);
-    expect(stage.setAlwaysOnTop).toHaveBeenLastCalledWith(true, CompanionWindowLevel.Floating);
-    expect(stage.setVisibleOnAllWorkspaces).toHaveBeenLastCalledWith(true, {
-      visibleOnFullScreen: false, skipTransformProcessType: true,
-    });
-  });
-
-  test('stays while the pointer is on the orb or the card and closes once it has left both', () => {
-    create();
-    restOnOrb();
-    const stage = stageWindow();
-    emitFromStage(DesktopCompanionIpc.ResizeSurface, { width: 276, height: 223 });
-    hoverOrb(false);
-    vi.mocked(screen.getCursorScreenPoint).mockReturnValue({ x: stage.bounds.x + 60, y: stage.bounds.y + 60 });
-    vi.advanceTimersByTime(LauncherCloseDelayMs * 5);
-    expect(stageKind()).toBe(DesktopCompanionStageKind.Launcher);
-
-    vi.mocked(screen.getCursorScreenPoint).mockReturnValue({ x: 100, y: 100 });
-    vi.advanceTimersByTime(LauncherPollMs);
-    expect(stageKind()).toBe(DesktopCompanionStageKind.Launcher);
-    vi.advanceTimersByTime(LauncherCloseDelayMs + LauncherPollMs);
-    expect(stageKind()).toBe(DesktopCompanionStageKind.None);
-    expect(stage.visible).toBe(false);
-  });
-
-  test('its window takes the mouse only over its cards, and only for the launcher', () => {
-    create();
-    restOnOrb();
-    const stage = stageWindow();
-    // Opens under a pointer that is still on the orb.
-    expect(stage.ignoreMouse).toBe(true);
-    emitFromStage(DesktopCompanionIpc.StagePassThrough, false);
-    expect(stage.ignoreMouse).toBe(false);
-    ipcMain.emit(DesktopCompanionIpc.StagePassThrough, { sender: orb().webContents, senderFrame: orb().webContents.mainFrame }, true);
-    emitFromStage(DesktopCompanionIpc.StagePassThrough, 'yes');
-    expect(stage.ignoreMouse).toBe(false);
-    emitFromStage(DesktopCompanionIpc.StagePassThrough, true);
-    expect(stage.ignoreMouse).toBe(true);
-
-    // A file brought to the orb replaces the launcher, and the drop zone must receive the drop.
-    dragOverOrb(DesktopCompanionFileDragPhase.Enter, [CompanionFileKind.Pdf]);
-    expect(stageKind()).toBe(DesktopCompanionStageKind.Drop);
-    expect(stage.ignoreMouse).toBe(false);
-    emitFromStage(DesktopCompanionIpc.StagePassThrough, true);
-    expect(stage.ignoreMouse).toBe(false);
-  });
-
-  test('does not open over the quick panel, during a file drag or while the orb is being moved', () => {
-    create();
-    manager.togglePanel();
-    restOnOrb();
-    expect(stageKind()).toBe(DesktopCompanionStageKind.None);
-    manager.hidePanel();
-
-    fileDrag.emit(FileDragEvent.Start, { paths: ['/tmp/a.pdf'] });
-    hoverOrb(false);
-    hoverOrb(true);
-    vi.advanceTimersByTime(LauncherOpenDelayMs);
-    expect(stageKind()).not.toBe(DesktopCompanionStageKind.Launcher);
-    fileDrag.emit(FileDragEvent.End);
-    vi.advanceTimersByTime(DesktopCompanionTiming.DropLingerMs + 1);
-    expect(stageKind()).toBe(DesktopCompanionStageKind.None);
-
-    hoverOrb(false);
-    hoverOrb(true);
-    emitDrag(DesktopCompanionDragPhase.Start, { x: 0.5, y: 0.5 });
-    emitDrag(DesktopCompanionDragPhase.Move);
-    vi.advanceTimersByTime(LauncherOpenDelayMs);
-    expect(stageKind()).toBe(DesktopCompanionStageKind.None);
-    emitDrag(DesktopCompanionDragPhase.End);
-
-    restOnOrb();
-    expect(stageKind()).toBe(DesktopCompanionStageKind.Launcher);
-  });
-
-  test('pressing or right-clicking the orb closes it until the pointer leaves and comes back', () => {
-    create();
-    restOnOrb();
-    emitDrag(DesktopCompanionDragPhase.Start, { x: 0.5, y: 0.5 });
-    expect(stageKind()).toBe(DesktopCompanionStageKind.None);
-    emitDrag(DesktopCompanionDragPhase.Cancel);
-    invoke(DesktopCompanionIpc.ToggleOrb, true, orb().webContents);
-    expect(manager.getState().panelVisible).toBe(true);
-    manager.hidePanel();
-    // Still on the orb after the click: the user asked for the panel, not the launcher.
-    hoverOrb(true);
-    vi.advanceTimersByTime(LauncherOpenDelayMs * 2);
-    expect(stageKind()).toBe(DesktopCompanionStageKind.None);
-
-    restOnOrb();
-    expect(stageKind()).toBe(DesktopCompanionStageKind.Launcher);
-    menu();
-    expect(stageKind()).toBe(DesktopCompanionStageKind.None);
-  });
-
-  test('task news takes its place, and it waits while task bubbles are showing', () => {
-    values.set(COMPANION_RECENT_TASKS_KEY, [{ sessionId: 'task', viewedAt: 0 }]);
-    create();
-    invoke(DesktopCompanionIpc.SelectSession, 'task');
-    restOnOrb();
-    expect(stageKind()).toBe(DesktopCompanionStageKind.Launcher);
-    ipcMain.emit(DesktopCompanionIpc.TaskUpdated, { sender: orb().webContents, senderFrame: orb().webContents.mainFrame });
-    expect(stageKind()).toBe(DesktopCompanionStageKind.None);
-    expect(manager.getState().result.visible).toBe(true);
-    restOnOrb();
-    expect(stageKind()).toBe(DesktopCompanionStageKind.None);
-  });
-
-  test('the input-shaped button opens the quick panel and the last row opens the app', () => {
-    create();
-    launch(CompanionLauncherAction.Ask);
-    expect(stageKind()).toBe(DesktopCompanionStageKind.None);
-    expect(manager.getState().panelVisible).toBe(true);
-    expect(reportAnalytics).toHaveBeenCalledWith(expect.objectContaining({
-      source: AnalyticsSource.Launcher, interactionType: Interaction.Open, surface: DesktopCompanionSurface.Panel,
-    }));
-    manager.hidePanel();
-
-    launch(CompanionLauncherAction.OpenApp);
-    expect(stageKind()).toBe(DesktopCompanionStageKind.None);
-    expect(openMain).toHaveBeenCalledWith(null);
-    expect(reportAnalytics).toHaveBeenCalledWith(expect.objectContaining({
-      source: AnalyticsSource.Launcher, interactionType: Interaction.OpenMain, hasSession: false,
-    }));
-  });
-
-  test('chosen files are attached in the quick panel; canceling the dialog opens nothing', async () => {
-    create();
-    launch(CompanionLauncherAction.Files);
-    await vi.waitFor(() => expect(reportAnalytics).toHaveBeenCalledWith(expect.objectContaining({
-      source: AnalyticsSource.Launcher, interactionType: Interaction.AttachFiles, outcome: 'cancelled', attachmentCount: 0,
-    })));
-    expect(dialog.showOpenDialog).toHaveBeenCalledWith({
-      title: 'desktopCompanionLauncherFilesTitle', properties: ['openFile', 'multiSelections'],
-    });
-    expect(manager.getState().panelVisible).toBe(false);
-
-    vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: false, filePaths: ['/tmp/report.pdf', '/tmp/shot.PNG'] });
-    launch(CompanionLauncherAction.Files);
-    await vi.waitFor(() => expect(manager.getState().panelVisible).toBe(true));
-    expect(manager.getState().draft.attachments).toEqual([
-      { path: '/tmp/report.pdf', name: 'report.pdf', isImage: false, isDirectory: false },
-      { path: '/tmp/shot.PNG', name: 'shot.PNG', isImage: true, isDirectory: false },
-    ]);
-    expect(reportAnalytics).toHaveBeenCalledWith(expect.objectContaining({
-      interactionType: Interaction.AttachFiles, outcome: 'success', attachmentCount: 2,
-    }));
-  });
-
-  test('a full draft explains itself instead of opening a file dialog', () => {
-    create();
-    invoke(DesktopCompanionIpc.SetDraft, {
-      attachments: Array.from({ length: 20 }, (_, index) => ({ path: `/tmp/${index}.pdf`, name: `${index}.pdf` })),
-    });
-    launch(CompanionLauncherAction.Files);
-    expect(dialog.showOpenDialog).not.toHaveBeenCalled();
-    expect(dialog.showMessageBox).toHaveBeenCalledWith({ type: 'info', message: 'desktopCompanionLauncherFilesFull' });
-  });
-
-  test('only the orb reports hovering, and only a showing launcher runs known entries', () => {
-    create();
-    orb().emit('ready-to-show');
-    const { x, y, width, height } = orb().bounds;
-    vi.spyOn(screen, 'getCursorScreenPoint').mockReturnValue({ x: x + width / 2, y: y + height / 2 });
-    hoverOrb(true, main.webContents);
-    vi.advanceTimersByTime(LauncherOpenDelayMs);
-    expect(stageKind()).toBe(DesktopCompanionStageKind.None);
-    invoke(DesktopCompanionIpc.StageCommand, { type: DesktopCompanionStageCommandType.LauncherRun, action: CompanionLauncherAction.Ask });
-    expect(manager.getState().panelVisible).toBe(false);
-
-    restOnOrb();
-    invoke(DesktopCompanionIpc.StageCommand, { type: DesktopCompanionStageCommandType.LauncherRun, action: 'settings' }, stageWindow().webContents);
-    expect(stageKind()).toBe(DesktopCompanionStageKind.Launcher);
-    expect(openSettings).not.toHaveBeenCalled();
-  });
-
-  test('turning the companion off closes the launcher and forgets the hover', () => {
-    create();
-    restOnOrb();
-    invoke(DesktopCompanionIpc.SetPreferences, { enabled: false });
-    expect(stageKind()).toBe(DesktopCompanionStageKind.None);
-    vi.advanceTimersByTime(LauncherOpenDelayMs + LauncherCloseDelayMs * 2);
-    expect(stageKind()).toBe(DesktopCompanionStageKind.None);
   });
 });
 
