@@ -341,7 +341,7 @@ export interface DesktopCompanionBridge extends LanguageToolsBridge, CompanionSc
   setDraft(draft: DesktopCompanionDraft): Promise<DesktopCompanionState>;
   selectSession(sessionId: string | null): Promise<DesktopCompanionState>;
   /** Pointer activation uses the main process snapshot captured by drag(Start). */
-  toggleOrb(fromPointer?: boolean): Promise<void>;
+  toggleOrb(fromPointer?: boolean, pressedWhileOpen?: boolean): Promise<void>;
   togglePanel(): Promise<void>;
   hidePanel(): Promise<void>;
   openMain(sessionId?: string | null): Promise<void>;

@@ -494,10 +494,12 @@ export class DesktopCompanionManager {
     return { success: true, state: this.getState() };
   }
 
-  private toggleOrb(fromPointer: boolean): void {
+  private toggleOrb(fromPointer: boolean, pressedWhileOpen?: boolean): void {
     if (this.capturing || !this.isTaskReady()) return;
     this.analytics.report({ action: AnalyticsAction.Action, source: AnalyticsSource.Orb, interactionType: Interaction.Click });
-    const closeOnly = fromPointer && this.orbPressVisible;
+    // The renderer reports what it saw when the press began; fall back to the
+    // press snapshot from drag(Start) for direct/legacy callers.
+    const closeOnly = fromPointer && (pressedWhileOpen ?? this.orbPressVisible);
     this.orbPressVisible = false;
     if (closeOnly || this.panelVisible || this.results.state.visible) {
       this.hidePanel();
@@ -1406,7 +1408,17 @@ export class DesktopCompanionManager {
       this.hidePanel();
       this.followTask(value.slice(0, 200));
     });
-    handle(DesktopCompanionIpc.ToggleOrb, value => this.toggleOrb(value === true));
+    handle(DesktopCompanionIpc.ToggleOrb, value => {
+      if (value && typeof value === 'object') {
+        const payload = value as { fromPointer?: unknown; pressedWhileOpen?: unknown };
+        this.toggleOrb(
+          payload.fromPointer === true,
+          typeof payload.pressedWhileOpen === 'boolean' ? payload.pressedWhileOpen : undefined,
+        );
+        return;
+      }
+      this.toggleOrb(value === true);
+    });
     handle(DesktopCompanionIpc.TogglePanel, (_value, sender) => this.togglePanel(this.analyticsSource(sender.id)));
     handle(DesktopCompanionIpc.HidePanel, () => this.hidePanel());
     handle(DesktopCompanionIpc.PanelReady, (value, sender) => {

@@ -25,7 +25,8 @@ import { usePetAtlas } from './mascot/PetAtlasPlayer';
 import { useCompanionSession } from './useCompanionSession';
 
 const CHARACTER_SIZE = 128;
-const DRAG_THRESHOLD = 5;
+/** Movement under this tolerance still counts as a click, not a drag. */
+const DRAG_THRESHOLD = 8;
 const DRAG_RUN_THRESHOLD_PX = 2;
 const DRAG_SETTLE_MS = 110;
 const DRAG_MAX_TILT_DEG = 10;
@@ -33,7 +34,14 @@ const LAND_DURATION_MS = 380;
 
 export default function CompanionOrb({ state }: { state: DesktopCompanionState }) {
   const api = window.electron.desktopCompanion;
-  const pointer = useRef<{ x: number; y: number; lastX: number; dragging: boolean } | null>(null);
+  const pointer = useRef<{
+    x: number;
+    y: number;
+    lastX: number;
+    dragging: boolean;
+    /** Whether the panel/result surface was already showing when the press began. */
+    pressedWhileOpen: boolean;
+  } | null>(null);
   const dragDepth = useRef(0);
   const dropTimer = useRef<ReturnType<typeof setTimeout>>();
   const landTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -137,9 +145,9 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
     : '';
   useEffect(() => { if (taskNews) api.taskUpdated(); }, [api, taskNews]);
 
-  const toggle = async (fromPointer = false) => {
+  const toggle = async (fromPointer = false, pressedWhileOpen?: boolean) => {
     try {
-      await api.toggleOrb(fromPointer);
+      await api.toggleOrb(fromPointer, pressedWhileOpen);
     } catch (error) { console.warn('[DesktopCompanion] Failed to toggle task entry', error); }
   };
 
@@ -150,7 +158,7 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
     landTimer.current = setTimeout(() => setLanding(false), LAND_DURATION_MS);
   };
 
-  const finishDrag = (event: React.PointerEvent<HTMLButtonElement>, canceled = false) => {
+  const finishDrag = (event: React.PointerEvent<HTMLElement>, canceled = false) => {
     const start = pointer.current;
     pointer.current = null;
     clearTimeout(dragSettleTimer.current);
@@ -164,7 +172,7 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
       setHovering(false);
       triggerLandBounce();
     } else if (!canceled) {
-      void toggle(true);
+      void toggle(true, start.pressedWhileOpen);
     }
   };
 
@@ -177,6 +185,7 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
   return (
     <div
       className="orb-surface"
+      data-moving={moving}
       onDragEnter={event => {
         if (!canDrop || !hasFiles(event.dataTransfer)) return;
         event.preventDefault();
@@ -214,6 +223,59 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
           if (attachments.length) void api.stageCommand({ type: DesktopCompanionStageCommandType.DropAsk, attachments });
         });
       }}
+      // Presses and drags belong to the whole orb window: every pixel of it should toggle
+      // or move the orb, not just the character's own bounding box.
+      onPointerDown={event => {
+        if (event.button !== 0) return;
+        clearTimeout(landTimer.current);
+        setLanding(false);
+        pointer.current = {
+          x: event.screenX,
+          y: event.screenY,
+          lastX: event.screenX,
+          dragging: false,
+          pressedWhileOpen: expanded,
+        };
+        event.currentTarget.setPointerCapture(event.pointerId);
+        api.drag(DesktopCompanionDragPhase.Start, { x: event.clientX / window.innerWidth, y: event.clientY / window.innerHeight });
+      }}
+      onPointerMove={event => {
+        const start = pointer.current;
+        if (!start) return;
+        // The release never reached this window; stop instead of following a free pointer.
+        // Only a drag being followed is cancelled here: a stray move must not swallow a click.
+        if ((event.buttons & 1) === 0) {
+          if (start.dragging) finishDrag(event, true);
+          return;
+        }
+        if (!start.dragging && Math.hypot(event.screenX - start.x, event.screenY - start.y) > DRAG_THRESHOLD) {
+          start.dragging = true;
+          start.lastX = event.screenX;
+          setMoving(true);
+          setDragDirection(PetDragDirection.Hold);
+        }
+        if (start.dragging) {
+          const dx = event.screenX - start.lastX;
+          start.lastX = event.screenX;
+          if (skinKind === CompanionSkinKind.Image && !reducedMotion) {
+            if (Math.abs(dx) >= DRAG_RUN_THRESHOLD_PX) {
+              setDragDirection(dx > 0 ? PetDragDirection.Right : PetDragDirection.Left);
+            }
+            const targetTilt = Math.max(-DRAG_MAX_TILT_DEG, Math.min(DRAG_MAX_TILT_DEG, dx * 0.6));
+            setDragTiltDeg(current => Math.round((current * 0.65 + targetTilt * 0.35) * 10) / 10);
+            clearTimeout(dragSettleTimer.current);
+            dragSettleTimer.current = setTimeout(() => {
+              setDragDirection(PetDragDirection.Hold);
+              setDragTiltDeg(0);
+            }, DRAG_SETTLE_MS);
+          }
+          api.drag(DesktopCompanionDragPhase.Move);
+        }
+      }}
+      onPointerUp={event => finishDrag(event)}
+      onPointerCancel={event => finishDrag(event, true)}
+      onLostPointerCapture={event => finishDrag(event, true)}
+      onContextMenu={event => { event.preventDefault(); void api.showContextMenu(); }}
     >
       <button
         type="button"
@@ -234,48 +296,8 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
         onPointerLeave={() => {
           setHovering(false);
         }}
-        onPointerDown={event => {
-          if (event.button !== 0) return;
-          clearTimeout(landTimer.current);
-          setLanding(false);
-          pointer.current = { x: event.screenX, y: event.screenY, lastX: event.screenX, dragging: false };
-          event.currentTarget.setPointerCapture(event.pointerId);
-          api.drag(DesktopCompanionDragPhase.Start, { x: event.clientX / window.innerWidth, y: event.clientY / window.innerHeight });
-        }}
-        onPointerMove={event => {
-          const start = pointer.current;
-          if (!start) return;
-          // The release never reached this window; stop instead of following a free pointer.
-          if ((event.buttons & 1) === 0) { finishDrag(event, true); return; }
-          if (!start.dragging && Math.hypot(event.screenX - start.x, event.screenY - start.y) > DRAG_THRESHOLD) {
-            start.dragging = true;
-            start.lastX = event.screenX;
-            setMoving(true);
-            setDragDirection(PetDragDirection.Hold);
-          }
-          if (start.dragging) {
-            const dx = event.screenX - start.lastX;
-            start.lastX = event.screenX;
-            if (skinKind === CompanionSkinKind.Image && !reducedMotion) {
-              if (Math.abs(dx) >= DRAG_RUN_THRESHOLD_PX) {
-                setDragDirection(dx > 0 ? PetDragDirection.Right : PetDragDirection.Left);
-              }
-              const targetTilt = Math.max(-DRAG_MAX_TILT_DEG, Math.min(DRAG_MAX_TILT_DEG, dx * 0.6));
-              setDragTiltDeg(current => Math.round((current * 0.65 + targetTilt * 0.35) * 10) / 10);
-              clearTimeout(dragSettleTimer.current);
-              dragSettleTimer.current = setTimeout(() => {
-                setDragDirection(PetDragDirection.Hold);
-                setDragTiltDeg(0);
-              }, DRAG_SETTLE_MS);
-            }
-            api.drag(DesktopCompanionDragPhase.Move);
-          }
-        }}
-        onPointerUp={event => finishDrag(event)}
-        onPointerCancel={event => finishDrag(event, true)}
-        onLostPointerCapture={event => finishDrag(event, true)}
+        // Keyboard activation only: pointer presses are handled by the orb surface.
         onClick={event => { if (event.detail === 0) void toggle(); }}
-        onContextMenu={event => { event.preventDefault(); void api.showContextMenu(); }}
       >
         <CompanionCharacter
           skin={state.preferences.skin}

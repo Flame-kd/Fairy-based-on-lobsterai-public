@@ -1689,6 +1689,24 @@ describe('orb surface toggle', () => {
     expect(() => mocks.handlers.get(DesktopCompanionIpc.ToggleOrb)!({ sender: main.webContents, senderFrame: {} }))
       .toThrow('Desktop companion IPC requires the main frame');
   });
+
+  test('the click payload keeps a stale press snapshot from swallowing the click', () => {
+    vi.useFakeTimers();
+    values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
+    create();
+    invoke(DesktopCompanionIpc.ToggleOrb, undefined, orb().webContents);
+    const panel = mocks.windows.at(-1);
+    readyPanel(panel);
+    press();
+    // The surface dismisses on blur before that press releases, so the press
+    // snapshot recorded from drag(Start) still says "open".
+    panel.blur();
+    vi.advanceTimersByTime(200);
+    expect(manager.getState().panelVisible).toBe(false);
+    // A later click that began while nothing was showing must open the composer.
+    invoke(DesktopCompanionIpc.ToggleOrb, { fromPointer: true, pressedWhileOpen: false }, orb().webContents);
+    expect(manager.getState().panelVisible).toBe(true);
+  });
 });
 
 describe('snoozing', () => {
