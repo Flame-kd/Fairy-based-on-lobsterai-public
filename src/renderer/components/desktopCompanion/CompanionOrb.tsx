@@ -41,8 +41,6 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
     y: number;
     lastX: number;
     dragging: boolean;
-    /** Whether the panel/result surface was already showing when the press began. */
-    pressedWhileOpen: boolean;
   } | null>(null);
   const dragDepth = useRef(0);
   const dropTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -185,9 +183,9 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
     : '';
   useEffect(() => { if (taskNews) api.taskUpdated(); }, [api, taskNews]);
 
-  const toggle = async (fromPointer = false, pressedWhileOpen?: boolean) => {
+  const toggle = async () => {
     try {
-      await api.toggleOrb(fromPointer, pressedWhileOpen);
+      await api.toggleOrb();
     } catch (error) { console.warn('[DesktopCompanion] Failed to toggle task entry', error); }
   };
 
@@ -198,7 +196,7 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
     landTimer.current = setTimeout(() => setLanding(false), LAND_DURATION_MS);
   };
 
-  const finishDrag = (event: React.PointerEvent<HTMLElement>, canceled = false) => {
+  const finishDrag = (event: React.PointerEvent<HTMLElement>) => {
     const start = pointer.current;
     pointer.current = null;
     clearTimeout(dragSettleTimer.current);
@@ -211,8 +209,6 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
     if (start.dragging) {
       setHovering(false);
       triggerLandBounce();
-    } else if (!canceled) {
-      void toggle(true, start.pressedWhileOpen);
     }
   };
 
@@ -275,7 +271,6 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
           y: event.screenY,
           lastX: event.screenX,
           dragging: false,
-          pressedWhileOpen: expanded,
         };
         event.currentTarget.setPointerCapture(event.pointerId);
         api.drag(DesktopCompanionDragPhase.Start, { x: event.clientX / window.innerWidth, y: event.clientY / window.innerHeight });
@@ -286,7 +281,7 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
         // The release never reached this window; stop instead of following a free pointer.
         // Only a drag being followed is cancelled here: a stray move must not swallow a click.
         if ((event.buttons & 1) === 0) {
-          if (start.dragging) finishDrag(event, true);
+          if (start.dragging) finishDrag(event);
           return;
         }
         if (!start.dragging && Math.hypot(event.screenX - start.x, event.screenY - start.y) > DRAG_THRESHOLD) {
@@ -314,9 +309,10 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
         }
       }}
       onPointerUp={event => finishDrag(event)}
-      onPointerCancel={event => finishDrag(event, true)}
-      onLostPointerCapture={event => finishDrag(event, true)}
-      onContextMenu={event => { event.preventDefault(); void api.showContextMenu(); }}
+      onPointerCancel={event => finishDrag(event)}
+      onLostPointerCapture={event => finishDrag(event)}
+      // Right click opens the task panel (or closes it when it is already open).
+      onContextMenu={event => { event.preventDefault(); void toggle(); }}
     >
       <button
         type="button"
