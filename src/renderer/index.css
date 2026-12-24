@@ -530,6 +530,15 @@ select::-ms-expand {
   animation: scale-in 0.2s ease-out;
 }
 
+/* The desktop companion's quick panel is a small floating window over the desktop.
+   A full-viewport backdrop there dims just a patch of the screen around the card
+   instead of the app page, so the card stands on its own with no dimming. */
+html[data-companion-composer='true'] .modal-backdrop {
+  background-color: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 /* Popover entrance */
 .popover-enter {
   animation: fade-in-down 0.2s ease-out;

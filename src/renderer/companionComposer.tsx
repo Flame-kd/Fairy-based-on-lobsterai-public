@@ -8,6 +8,10 @@ import CompanionComposer from './components/desktopCompanion/CompanionComposer';
 import { observeCompanionTheme } from './components/desktopCompanion/companionTheme';
 import { store } from './store';
 
+// Lets shared styles adapt to this window: it is a small floating card over the
+// desktop, so a full-viewport modal backdrop would dim only an arbitrary patch.
+document.documentElement.dataset.companionComposer = 'true';
+
 const stopObservingTheme = observeCompanionTheme();
 if (import.meta.hot) import.meta.hot.dispose(stopObservingTheme);
 
