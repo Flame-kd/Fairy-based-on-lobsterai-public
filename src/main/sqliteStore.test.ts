@@ -12,6 +12,7 @@ import {
   DefaultAgentAvatarIcon,
   DefaultAgentProfile,
   encodeAgentAvatarIcon,
+  FAIRY_DEFAULT_AGENTS,
   SubagentCollaborationMode,
 } from '../shared/agent';
 import { OpenClawCronRunMetadataKey } from '../shared/cowork/openclawCronSessionKey';
@@ -908,4 +909,64 @@ test('account observers see one committed identity and no rolled-back token', as
     expect(events).toEqual([['first', 'owner-a']]);
     expect(store.get('auth_tokens')).toBe('first');
   } finally { store.close(); }
+});
+
+test('seeds the built-in Fairy agents into a fresh database without any model or API binding', async () => {
+  const store = await SqliteStore.create(createTempUserDataPath());
+  try {
+    const db = store.getDatabase();
+    const rows = db.prepare(
+      `SELECT id, name, description, system_prompt, model, model_selection_mode, thinking_level,
+              working_directory, icon, icon_customized, subagent_collaboration_mode,
+              subagent_allow_agent_ids, subagent_allow_agent_ids_snapshot, sort_order
+       FROM agents WHERE id IN ('fairy', 'fairy-sub') ORDER BY sort_order`,
+    ).all() as Array<Record<string, unknown>>;
+
+    expect(rows.map((row) => row.name)).toEqual(FAIRY_DEFAULT_AGENTS.map((agent) => agent.name));
+    rows.forEach((row, index) => {
+      const seed = FAIRY_DEFAULT_AGENTS[index];
+      expect(row).toMatchObject({
+        id: seed.id,
+        description: seed.description,
+        system_prompt: seed.systemPrompt,
+        model: '',
+        model_selection_mode: AgentModelSelectionMode.Explicit,
+        thinking_level: '',
+        working_directory: '',
+        icon: seed.icon,
+        icon_customized: 1,
+        subagent_collaboration_mode: SubagentCollaborationMode.Allowlist,
+      });
+      expect(JSON.parse(row.subagent_allow_agent_ids as string)).toEqual(
+        seed.allowSubagentId ? [seed.allowSubagentId] : [],
+      );
+      expect(JSON.parse(row.subagent_allow_agent_ids_snapshot as string)).toEqual(
+        seed.allowSubagentId ? [seed.allowSubagentId] : [],
+      );
+    });
+
+    const coworkers = new CoworkStore(db);
+    expect(coworkers.agentOwnership.get('fairy')?.ownerKind).toBe(AgentOwnerKind.Anonymous);
+    expect(coworkers.agentOwnership.get('fairy-sub')?.ownerKind).toBe(AgentOwnerKind.Anonymous);
+  } finally {
+    store.close();
+  }
+});
+
+test('seeds the built-in Fairy agents only into a fresh database', async () => {
+  const userDataPath = createTempUserDataPath();
+  const store = await SqliteStore.create(userDataPath);
+  expect(store.getDatabase().prepare('SELECT COUNT(*) AS count FROM agents').get()).toEqual({ count: 3 });
+  store.getDatabase().prepare("DELETE FROM agents WHERE id = 'fairy'").run();
+  store.close();
+
+  const reopened = await SqliteStore.create(userDataPath);
+  try {
+    const ids = (reopened.getDatabase().prepare('SELECT id FROM agents').all() as Array<{ id: string }>)
+      .map((row) => row.id);
+    expect(ids).not.toContain('fairy');
+    expect(ids).toContain('fairy-sub');
+  } finally {
+    reopened.close();
+  }
 });

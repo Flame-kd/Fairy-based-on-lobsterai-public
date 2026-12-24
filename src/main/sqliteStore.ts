@@ -10,6 +10,8 @@ import {
   AgentModelSelectionMode,
   DefaultAgentAvatarIcon,
   DefaultAgentProfile,
+  FAIRY_DEFAULT_AGENTS,
+  FAIRY_DEFAULT_AGENTS_SEED_KEY,
   LegacyAgentName,
   normalizeAgentAvatarIcon,
   SubagentCollaborationMode,
@@ -931,6 +933,79 @@ export class SqliteStore {
 
     this.migrateLegacyMemoryFileToUserMemories();
     this.migrateFromElectronStore(basePath);
+    this.seedFairyDefaultAgents();
+  }
+
+  /**
+   * Seeds the shipped Fairy agents (Fairy and 子Fairy) into a factory-fresh
+   * database, once. Only names and personalities are written: model and API
+   * provider stay empty so a packaged build never ships with anyone's model or
+   * credential configuration. Existing installations keep their own agents.
+   */
+  private seedFairyDefaultAgents(): void {
+    try {
+      if (this.get<string>(FAIRY_DEFAULT_AGENTS_SEED_KEY) === '1') return;
+      // At this point only the default main agent exists. Any other agent means
+      // this database already belongs to a user's installation.
+      if (this.db.prepare('SELECT 1 FROM agents WHERE id != ? LIMIT 1').get(AgentId.Main)) return;
+
+      const now = Date.now();
+      const nextSortOrder = this.db.prepare(
+        'SELECT COALESCE(MAX(sort_order), 0) + 1 AS sortOrder FROM agents',
+      );
+      const insertAgent = this.db.prepare(
+        `
+        INSERT INTO agents (
+          id, name, description, system_prompt, identity, model, model_selection_mode, thinking_level,
+          working_directory, icon, icon_customized, skill_ids, subagent_collaboration_mode,
+          subagent_allow_agent_ids, subagent_allow_agent_ids_snapshot, enabled, pinned, sort_order,
+          is_default, source, preset_id, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, '', '', ?, '', '', ?, 1, '[]', ?, ?, ?, 1, 0, ?, 0, 'custom', '', ?, ?)
+      `,
+      );
+      const hasOwnershipTable = Boolean(
+        this.db.prepare(
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_ownership'",
+        ).get(),
+      );
+      const markAnonymous = hasOwnershipTable
+        ? this.db.prepare(
+          `UPDATE agent_ownership
+           SET owner_kind = 'anonymous', owner_user_id = NULL, owner_scope_key = NULL, cloud_sync_enabled = 0
+           WHERE agent_id = ? AND deleted_at IS NULL AND owner_kind = 'quarantined'`,
+        )
+        : null;
+      const markSeeded = this.db.prepare(
+        `INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      );
+
+      let sortOrder = (nextSortOrder.get() as { sortOrder: number }).sortOrder;
+      for (const agent of FAIRY_DEFAULT_AGENTS) {
+        const allowJson = JSON.stringify(agent.allowSubagentId ? [agent.allowSubagentId] : []);
+        insertAgent.run(
+          agent.id,
+          agent.name,
+          agent.description,
+          agent.systemPrompt,
+          AgentModelSelectionMode.Explicit,
+          agent.icon,
+          SubagentCollaborationMode.Allowlist,
+          allowJson,
+          allowJson,
+          sortOrder,
+          now,
+          now,
+        );
+        markAnonymous?.run(agent.id);
+        sortOrder += 1;
+      }
+
+      markSeeded.run(FAIRY_DEFAULT_AGENTS_SEED_KEY, JSON.stringify('1'), now);
+      this.didRunMigration = true;
+    } catch (error) {
+      console.warn('[SqliteStore] failed to seed Fairy default agents:', error);
+    }
   }
 
   onDidChange<T = unknown>(
