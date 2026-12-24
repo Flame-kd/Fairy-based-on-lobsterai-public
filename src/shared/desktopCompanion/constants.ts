@@ -389,14 +389,14 @@ export const EMPTY_DESKTOP_COMPANION_DRAFT: DesktopCompanionDraft = {
 };
 
 export const DesktopCompanionSize = {
-  Orb: { width: 84, height: 84 },
+  Orb: { width: 168, height: 168 },
   // Logical pixels from the work area's left or right edge; applied when an orb drag ends.
   OrbSnapDistance: 48,
   // Keep the default disc easy to see and grab alongside other desktop assistants.
-  BrandMark: 40,
+  BrandMark: 80,
   // Window for the brand disc, status badge and shadow. Cards beside the orb
   // line up with the window's edges, so the window has to fit the art closely.
-  BrandOrb: { width: 60, height: 60 },
+  BrandOrb: { width: 120, height: 120 },
   // File drags can summon actions outside the orb without enlarging its native hit area.
   DropProximityPadding: 128,
   DropProximityExitPadding: 32,

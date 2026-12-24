@@ -165,7 +165,7 @@ describe('surfaces around the orb', () => {
     const room = { above: DesktopCompanionSize.ComposerMenuRoom, side: DesktopCompanionSize.ComposerSideRoom };
 
     test('opens right beside the orb, with room above the card and toward the middle of the screen', () => {
-      const low = { ...orb, x: 1356, y: 790 };
+      const low = { ...orb, x: 1356, y: area.height - orb.height };
       const { bounds, placement } = resolveCompanionComposerLayout(low, card, room, area);
       expect(placement).toBe(DesktopCompanionPanelPlacement.Left);
       // The card (inside the transparent pad) ends at the orb's edge and its bottom meets the character's.

@@ -24,7 +24,7 @@ import { CompanionMood, companionMood, companionMoodLabelKey } from './mascot/co
 import { usePetAtlas } from './mascot/PetAtlasPlayer';
 import { useCompanionSession } from './useCompanionSession';
 
-const CHARACTER_SIZE = 64;
+const CHARACTER_SIZE = 128;
 const DRAG_THRESHOLD = 5;
 const DRAG_RUN_THRESHOLD_PX = 2;
 const DRAG_SETTLE_MS = 110;

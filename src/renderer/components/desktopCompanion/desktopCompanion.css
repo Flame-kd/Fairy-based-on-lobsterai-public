@@ -124,7 +124,7 @@ svg { flex-shrink: 0; }
 
 .orb-surface { width: 100%; height: 100%; display: grid; place-items: center; user-select: none; }
 /* Use the system pointing hand on hover; reserve the grab cursor for an active drag. */
-.orb-button { position: relative; width: 76px; height: 76px; display: grid; place-items: center; border-radius: 50%; cursor: pointer; touch-action: none; }
+.orb-button { position: relative; width: 152px; height: 152px; display: grid; place-items: center; border-radius: 50%; cursor: pointer; touch-action: none; }
 .orb-button[data-moving="true"] { cursor: grabbing; }
 .orb-button:focus, .orb-button:focus-visible { outline: none; }
 /* Keep the default brand mark calm; living atlas motion runs on sea-friend skins only. */

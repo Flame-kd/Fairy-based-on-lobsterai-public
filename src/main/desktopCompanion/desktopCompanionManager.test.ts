@@ -512,9 +512,13 @@ describe('orb edge snapping', () => {
     vi.spyOn(screen, 'getCursorScreenPoint').mockReturnValue({ x: 330, y: 330 });
     emitDrag(DesktopCompanionDragPhase.Start, { x: 0.5, y: 0.5 });
     drag(DesktopCompanionDragPhase.Move, 430);
-    expect(orb().bounds).toMatchObject({ x: 400, y: 300 });
+    const moved = {
+      x: 430 - DesktopCompanionSize.BrandOrb.width / 2,
+      y: 330 - DesktopCompanionSize.BrandOrb.height / 2,
+    };
+    expect(orb().bounds).toMatchObject(moved);
     drag(DesktopCompanionDragPhase.End, 430);
-    expect(values.get(DesktopCompanionStoreKey.Position)).toEqual({ x: 400, y: 300, displayId: 1 });
+    expect(values.get(DesktopCompanionStoreKey.Position)).toEqual({ ...moved, displayId: 1 });
   });
 
   test('does not move the orb again for pointer events while the cursor stays still', () => {
@@ -533,7 +537,7 @@ describe('orb edge snapping', () => {
 
   test.each([
     { edge: CompanionOrbEdge.Left, displayX: -1440, cursorX: -1380, edgeX: -1440 },
-    { edge: CompanionOrbEdge.Right, displayX: 1280, cursorX: 2660, edgeX: 2660 },
+    { edge: CompanionOrbEdge.Right, displayX: 1280, cursorX: 2660, edgeX: 1280 + 1440 - DesktopCompanionSize.BrandOrb.width },
   ])('snaps to the display at x=$displayX under the cursor when crossing monitors', ({ edge, displayX, cursorX, edgeX }) => {
     create();
     drag(DesktopCompanionDragPhase.Start, 230);
@@ -1151,7 +1155,7 @@ describe('desktop companion lifecycle', () => {
     create();
     const center = () => ({ x: orb().bounds.x + orb().bounds.width / 2, y: orb().bounds.y + orb().bounds.height / 2 });
     expect(orb().bounds).toMatchObject(DesktopCompanionSize.BrandOrb);
-    expect(DesktopCompanionSize.BrandMark).toBe(40);
+    expect(DesktopCompanionSize.BrandMark).toBe(80);
     expect(orb().bounds.width).toBeGreaterThan(DesktopCompanionSize.BrandMark + 8);
     const start = center();
     manager.setPreferences({ skin: 'ruanruanxia' });
