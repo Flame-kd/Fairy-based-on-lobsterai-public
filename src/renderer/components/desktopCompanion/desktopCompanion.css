@@ -158,55 +158,55 @@ svg { flex-shrink: 0; }
 }
 
 @keyframes orb-tear-in-a {
-  0% { transform: translateX(-16%); }
-  10% { transform: translateX(12%); }
-  22% { transform: translateX(-19%); }
-  34% { transform: translateX(15%); }
-  46% { transform: translateX(-10%); }
-  58% { transform: translateX(8%); }
-  70% { transform: translateX(-5%); }
-  82% { transform: translateX(3%); }
+  0% { transform: translateX(-8%); }
+  10% { transform: translateX(6%); }
+  22% { transform: translateX(-9.5%); }
+  34% { transform: translateX(7.5%); }
+  46% { transform: translateX(-5%); }
+  58% { transform: translateX(4%); }
+  70% { transform: translateX(-2.5%); }
+  82% { transform: translateX(1.5%); }
   92% { transform: translateX(0%); }
   100% { transform: translateX(0%); }
 }
 
 @keyframes orb-tear-in-b {
-  0% { transform: translateX(14%); }
-  10% { transform: translateX(-15%); }
-  22% { transform: translateX(17%); }
-  34% { transform: translateX(-13%); }
-  46% { transform: translateX(11%); }
-  58% { transform: translateX(-9%); }
-  70% { transform: translateX(6%); }
-  82% { transform: translateX(-4%); }
+  0% { transform: translateX(7%); }
+  10% { transform: translateX(-7.5%); }
+  22% { transform: translateX(8.5%); }
+  34% { transform: translateX(-6.5%); }
+  46% { transform: translateX(5.5%); }
+  58% { transform: translateX(-4.5%); }
+  70% { transform: translateX(3%); }
+  82% { transform: translateX(-2%); }
   92% { transform: translateX(0%); }
   100% { transform: translateX(0%); }
 }
 
 @keyframes orb-tear-out-a {
   0% { transform: translateX(0%); }
-  8% { transform: translateX(-7%); }
-  20% { transform: translateX(11%); }
-  32% { transform: translateX(-15%); }
-  44% { transform: translateX(13%); }
-  56% { transform: translateX(-18%); }
-  68% { transform: translateX(15%); }
-  80% { transform: translateX(-17%); }
-  92% { transform: translateX(13%); }
-  100% { transform: translateX(17%); }
+  8% { transform: translateX(-3.5%); }
+  20% { transform: translateX(5.5%); }
+  32% { transform: translateX(-7.5%); }
+  44% { transform: translateX(6.5%); }
+  56% { transform: translateX(-9%); }
+  68% { transform: translateX(7.5%); }
+  80% { transform: translateX(-8.5%); }
+  92% { transform: translateX(6.5%); }
+  100% { transform: translateX(8.5%); }
 }
 
 @keyframes orb-tear-out-b {
   0% { transform: translateX(0%); }
-  8% { transform: translateX(6%); }
-  20% { transform: translateX(-12%); }
-  32% { transform: translateX(14%); }
-  44% { transform: translateX(-17%); }
-  56% { transform: translateX(15%); }
-  68% { transform: translateX(-19%); }
-  80% { transform: translateX(16%); }
-  92% { transform: translateX(-14%); }
-  100% { transform: translateX(-18%); }
+  8% { transform: translateX(3%); }
+  20% { transform: translateX(-6%); }
+  32% { transform: translateX(7%); }
+  44% { transform: translateX(-8.5%); }
+  56% { transform: translateX(7.5%); }
+  68% { transform: translateX(-9.5%); }
+  80% { transform: translateX(8%); }
+  92% { transform: translateX(-7%); }
+  100% { transform: translateX(-9%); }
 }
 
 /* ── Orb ───────────────────────────────────────────────── */
@@ -239,7 +239,7 @@ svg { flex-shrink: 0; }
 .screenshot-surface > img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .screenshot-shade { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.32); pointer-events: none; }
 .screenshot-selection { position: absolute; border: 1px solid #fff; box-shadow: 0 0 0 99999px rgba(0, 0, 0, 0.32); pointer-events: none; }
-.screenshot-hint { position: absolute; top: 48px; left: 50%; transform: translateX(-25%); display: flex; align-items: center; gap: 16px; padding: 10px 14px; border-radius: 10px; background: #26262a; color: #fff; box-shadow: var(--c-shadow); white-space: nowrap; cursor: default; }
+.screenshot-hint { position: absolute; top: 48px; left: 50%; transform: translateX(-12.5%); display: flex; align-items: center; gap: 16px; padding: 10px 14px; border-radius: 10px; background: #26262a; color: #fff; box-shadow: var(--c-shadow); white-space: nowrap; cursor: default; }
 .screenshot-hint button { padding: 4px 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.15); }
 
 /* ── Stage: drop zone and task strip ──── */
