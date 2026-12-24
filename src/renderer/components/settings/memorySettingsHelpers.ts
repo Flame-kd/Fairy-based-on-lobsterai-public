@@ -21,7 +21,6 @@ export interface MemoryAgentOption {
   id: string;
   name: string;
   icon?: string;
-  isMain: boolean;
   expertFallback: boolean;
 }
 
@@ -33,30 +32,17 @@ export interface MemorySectionGroup {
 
 export function buildMemoryAgentOptions(
   agents: readonly MemoryAgentInput[],
-  mainFallbackLabel: string,
 ): MemoryAgentOption[] {
-  const mainAgent = agents.find((agent) => agent.id === AgentId.Main);
-  const others = agents.filter((agent) => agent.id !== AgentId.Main);
-  const mainName = mainAgent
-    ? getAgentDisplayName(mainAgent)
-    : mainFallbackLabel;
-
-  return [
-    {
-      id: AgentId.Main,
-      name: mainName,
-      icon: mainAgent?.icon,
-      isMain: true,
-      expertFallback: false,
-    },
-    ...others.map((agent) => ({
+  // The main agent (AgentId.Main) is an internal fallback the rest of the app already hides;
+  // keep it out of the memory scope switcher too.
+  return agents
+    .filter((agent) => agent.id !== AgentId.Main)
+    .map((agent) => ({
       id: agent.id,
       name: getAgentDisplayName(agent),
       icon: agent.icon,
-      isMain: false,
       expertFallback: usesManagedPresetAvatar(agent),
-    })),
-  ];
+    }));
 }
 
 export function resolveInitialMemoryAgentId(
@@ -67,7 +53,7 @@ export function resolveInitialMemoryAgentId(
   if (trimmed && options.some((option) => option.id === trimmed)) {
     return trimmed;
   }
-  return AgentId.Main;
+  return options[0]?.id ?? AgentId.Main;
 }
 
 export function isProjectScopedMemory(

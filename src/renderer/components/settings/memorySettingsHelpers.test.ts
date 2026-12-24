@@ -23,34 +23,27 @@ function makeAgent(partial: Partial<MemoryAgentInput> & { id: string; name: stri
 }
 
 describe('memorySettingsHelpers', () => {
-  test('buildMemoryAgentOptions places main first and preserves non-main order', () => {
-    const options = buildMemoryAgentOptions(
-      [
-        makeAgent({ id: 'coder', name: 'Code Expert' }),
-        makeAgent({ id: AgentId.Main, name: 'LobsterAI' }),
-        makeAgent({ id: 'writer', name: 'Writer', source: AgentSource.Preset, presetId: 'writer' }),
-      ],
-      'Main Assistant',
-    );
+  test('buildMemoryAgentOptions hides the main agent and preserves agent order', () => {
+    const options = buildMemoryAgentOptions([
+      makeAgent({ id: 'coder', name: 'Code Expert' }),
+      makeAgent({ id: AgentId.Main, name: 'LobsterAI' }),
+      makeAgent({ id: 'writer', name: 'Writer', source: AgentSource.Preset, presetId: 'writer' }),
+    ]);
 
-    expect(options.map((item) => item.id)).toEqual([AgentId.Main, 'coder', 'writer']);
-    expect(options[0].isMain).toBe(true);
-    expect(options[1].isMain).toBe(false);
-    expect(options[2].expertFallback).toBe(true);
+    expect(options.map((item) => item.id)).toEqual(['coder', 'writer']);
+    expect(options[0].expertFallback).toBe(false);
+    expect(options[1].expertFallback).toBe(true);
   });
 
-  test('resolveInitialMemoryAgentId falls back to main when requested id is absent', () => {
-    const options = buildMemoryAgentOptions(
-      [
-        makeAgent({ id: AgentId.Main, name: 'LobsterAI' }),
-        makeAgent({ id: 'coder', name: 'Code Expert' }),
-      ],
-      'Main Assistant',
-    );
+  test('resolveInitialMemoryAgentId falls back to the first selectable agent when requested id is absent', () => {
+    const options = buildMemoryAgentOptions([
+      makeAgent({ id: AgentId.Main, name: 'LobsterAI' }),
+      makeAgent({ id: 'coder', name: 'Code Expert' }),
+    ]);
 
     expect(resolveInitialMemoryAgentId('coder', options)).toBe('coder');
-    expect(resolveInitialMemoryAgentId('missing', options)).toBe(AgentId.Main);
-    expect(resolveInitialMemoryAgentId(undefined, options)).toBe(AgentId.Main);
+    expect(resolveInitialMemoryAgentId('missing', options)).toBe('coder');
+    expect(resolveInitialMemoryAgentId(undefined, options)).toBe('coder');
   });
 
   test('formatProjectKeyLabel formats git remotes and local paths cleanly', () => {

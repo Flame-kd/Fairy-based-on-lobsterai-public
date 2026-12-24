@@ -68,7 +68,7 @@ const MemorySettings: React.FC<MemorySettingsProps> = ({
   const agents = useSelector((state: RootState) => state.agent.agents);
 
   const agentOptions = useMemo(
-    () => buildMemoryAgentOptions(agents, i18nService.t('coworkMemoryMainAgentLabel')),
+    () => buildMemoryAgentOptions(agents),
     [agents],
   );
 
@@ -140,10 +140,10 @@ const MemorySettings: React.FC<MemorySettingsProps> = ({
     setConfirmClearGroupKey(null);
   }, [initialAgentId, initialAgentRequestId, agentOptions]);
 
-  // Fallback to main if selected agent was deleted
+  // Fall back to the first selectable agent if the selected one was deleted
   useEffect(() => {
     if (!agentOptions.some((option) => option.id === selectedAgentId)) {
-      setSelectedAgentId(AgentId.Main);
+      setSelectedAgentId(agentOptions[0]?.id ?? AgentId.Main);
     }
   }, [agentOptions, selectedAgentId]);
 
@@ -632,11 +632,6 @@ const MemorySettings: React.FC<MemorySettingsProps> = ({
                     iconClassName="h-3.5 w-3.5"
                   />
                   <span className="truncate">{activeAgent?.name}</span>
-                  {activeAgent?.isMain && (
-                    <span className="shrink-0 rounded bg-surface-raised px-1.5 py-0.5 text-[10px] font-medium text-secondary">
-                      {i18nService.t('coworkMemoryGlobalSharedBadge')}
-                    </span>
-                  )}
                   <span className="shrink-0 text-[11px] font-normal text-secondary">
                     {entries.length}
                   </span>
@@ -679,11 +674,6 @@ const MemorySettings: React.FC<MemorySettingsProps> = ({
                               <span className={`truncate ${isSelected ? 'font-medium' : ''}`}>
                                 {option.name}
                               </span>
-                              {option.isMain && (
-                                <span className="shrink-0 rounded bg-surface-raised px-1.5 py-0.5 text-[10px] font-medium text-secondary">
-                                  {i18nService.t('coworkMemoryGlobalSharedBadge')}
-                                </span>
-                              )}
                             </div>
                           </div>
                           {typeof count === 'number' && (
@@ -710,9 +700,6 @@ const MemorySettings: React.FC<MemorySettingsProps> = ({
                   iconClassName="h-3.5 w-3.5"
                 />
                 <span>{activeAgent?.name}</span>
-                <span className="rounded bg-surface-raised px-1.5 py-0.5 text-[10px] font-medium text-secondary">
-                  {i18nService.t('coworkMemoryGlobalSharedBadge')}
-                </span>
                 <span className="text-[11px] font-normal text-secondary">
                   {entries.length}
                 </span>

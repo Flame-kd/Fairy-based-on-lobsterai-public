@@ -7,6 +7,7 @@ import {
   PlayCircleIcon,
 } from '@heroicons/react/24/outline';
 import { ArrowUpIcon } from '@heroicons/react/24/solid';
+import { AgentId } from '@shared/agent';
 import { AuthSubscriptionStatus } from '@shared/auth/constants';
 import {
   BrowserAnnotationScreenshotStatus,
@@ -3014,14 +3015,18 @@ const CoworkPromptInput = React.forwardRef<CoworkPromptInputRef, CoworkPromptInp
   const goalCommandCanRunWhileStreaming = goalInputActive && !!sessionId && !!onGoalCommand;
   const followUpCanQueueWhileStreaming = !!sessionId && !remoteManaged;
   const streamingSubmitCanRun = goalCommandCanRunWhileStreaming || followUpCanQueueWhileStreaming;
+  // The main agent (AgentId.Main) is an internal fallback the sidebar already hides;
+  // hide it from the agent switcher too (home composer and the desktop companion panel).
+  const selectableAgents = agents.filter((agent) => agent.id !== AgentId.Main);
   const currentAgentForDisplay: AgentPickerOption = currentAgent ?? {
     id: currentAgentId,
     name: currentAgentId,
     icon: '',
     enabled: true,
   };
-  const enabledAgentOptions = agents.filter((agent) => agent.enabled || agent.id === currentAgentId);
+  const enabledAgentOptions = selectableAgents.filter((agent) => agent.enabled || agent.id === currentAgentId);
   const agentOptions = enabledAgentOptions.some((agent) => agent.id === currentAgentForDisplay.id)
+    || currentAgentForDisplay.id === AgentId.Main
     ? enabledAgentOptions
     : [currentAgentForDisplay, ...enabledAgentOptions];
   const currentAgentName = getAgentDisplayName(currentAgentForDisplay);

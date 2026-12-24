@@ -2681,7 +2681,6 @@ const translations: Record<LanguageType, Record<string, string>> = {
     coworkMemorySourceCountSuffix: '条来源',
     coworkMemoryLegacyReadOnlyBadge: '历史记录（只读）',
     coworkMemoryAgentSelectorLabel: '所属助手',
-    coworkMemoryMainAgentLabel: '主助手',
     coworkMemoryLoadFailed: '加载记忆条目失败',
     coworkMemoryUpdatedAt: '最后更新',
     coworkMemoryEditingTag: '正在编辑当前记忆',
@@ -2704,7 +2703,6 @@ const translations: Record<LanguageType, Record<string, string>> = {
     coworkMemoryCrudMultilineHint:
       '支持多行：换行后的内容会与首行保存为同一条记忆，子要点可用「- 」开头。',
     coworkMemoryInlineShortcutHint: '⌘/Ctrl + Enter 保存 · Esc 取消 · 支持多行',
-    coworkMemoryGlobalSharedBadge: '全局共享',
     coworkMemoryScopeHintMain:
       '主助手中的全局记忆会自动共享给所有专家；带项目标签的记忆仅在对应工作目录生效。',
     coworkMemoryScopeHintExpert:
@@ -8935,7 +8933,6 @@ const translations: Record<LanguageType, Record<string, string>> = {
     coworkMemorySourceCountSuffix: 'sources',
     coworkMemoryLegacyReadOnlyBadge: 'Legacy (read-only)',
     coworkMemoryAgentSelectorLabel: 'Agent',
-    coworkMemoryMainAgentLabel: 'Main Agent',
     coworkMemoryLoadFailed: 'Failed to load memory entries',
     coworkMemoryUpdatedAt: 'Updated',
     coworkMemoryEditingTag: 'Editing selected memory',
@@ -8958,7 +8955,6 @@ const translations: Record<LanguageType, Record<string, string>> = {
     coworkMemoryCrudMultilineHint:
       'Multi-line supported: extra lines are saved as part of the same memory. Start sub-points with "- ".',
     coworkMemoryInlineShortcutHint: '⌘/Ctrl + Enter to save · Esc to cancel · Multi-line supported',
-    coworkMemoryGlobalSharedBadge: 'Shared globally',
     coworkMemoryScopeHintMain:
       'Global memories under the main assistant are automatically shared with all experts; project-tagged memories only apply in their matching workspace.',
     coworkMemoryScopeHintExpert:
