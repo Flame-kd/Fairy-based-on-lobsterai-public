@@ -141,6 +141,15 @@ describe('ops-rpc-helpers mergeBoundSessionContext', () => {
     expect(merged.context.permissionPresetExplicit).toBe(false);
   });
 
+  test('accepts the custom-scope permission preset', async () => {
+    const { mergeBoundSessionContext } = await loadHelpers();
+
+    const merged = mergeBoundSessionContext({}, { permissionPreset: 'custom-scope' });
+
+    expect(merged.nextPreset).toBe('custom-scope');
+    expect(merged.context.permissionPreset).toBe('custom-scope');
+  });
+
   test('preserves and overrides permissionPresetExplicit independently of customSystemPrompt clears', async () => {
     const { mergeBoundSessionContext } = await loadHelpers();
 

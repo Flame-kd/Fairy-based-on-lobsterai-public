@@ -7,7 +7,7 @@
 // 3. `tools/pre-execute` approval policy evaluation combining `commandSafety.ts`,
 //    session `executionMode`, and persistent `allow-always` rules.
 
-import { isAbsolute } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
 
 import {
   DeliveryMode,
@@ -89,6 +89,44 @@ export interface HostToolProvider {
 }
 
 const SHELL_TOOL_NAMES = new Set(['bash', 'pwsh', 'shell', 'exec', 'terminal_exec']);
+
+/**
+ * Tool names whose target path argument is a plain file path the custom-scope
+ * approval check can compare against the granted folders.
+ */
+const FS_SCOPE_TOOL_NAMES = new Set(['write', 'edit']);
+
+/** Extract the target path from a file tool's raw args, when present. */
+export function extractFsTargetPathFromArgs(args: unknown): string {
+  if (!args || typeof args !== 'object') return '';
+  const record = args as Record<string, unknown>;
+  for (const key of ['file_path', 'filePath', 'path', 'target_path']) {
+    const value = record[key];
+    if (typeof value === 'string' && value.trim().length > 0) return value.trim();
+  }
+  return '';
+}
+
+/** Whether `target` is the same as, or nested under, `root` (case-insensitive on Windows). */
+export function isPathWithinRoot(target: string, root: string): boolean {
+  if (!isAbsolute(target) || !isAbsolute(root)) return false;
+  const rel = relative(resolve(root), resolve(target));
+  if (rel === '') return true;
+  if (rel.startsWith('..')) return false;
+  return !isAbsolute(rel);
+}
+
+export function isCustomScopePathAllowed(
+  targetPath: string,
+  roots: readonly string[] | undefined,
+): boolean {
+  if (!targetPath) return false;
+  for (const root of roots ?? []) {
+    if (typeof root !== 'string' || root.trim().length === 0) continue;
+    if (isPathWithinRoot(targetPath, root)) return true;
+  }
+  return false;
+}
 
 export function extractShellCommandFromArgs(args: unknown): string {
   if (!args || typeof args !== 'object') return '';
@@ -203,6 +241,19 @@ export function evaluateDshToolApproval(
     return { kind: 'allow' };
   }
 
+  // LobsterAI custom scope: file mutations targeting one of the user's granted
+  // folders are allowed without a prompt; anything outside keeps the normal
+  // escalation path below.
+  if (
+    request.permissionPreset === DshPermissionPreset.CustomScope
+    && FS_SCOPE_TOOL_NAMES.has(toolName.toLowerCase())
+  ) {
+    const targetPath = extractFsTargetPathFromArgs(request.args);
+    if (isCustomScopePathAllowed(targetPath, request.customScopeRoots)) {
+      return { kind: 'allow' };
+    }
+  }
+
   // Both pinned shell tools obtain a native one-shot approval before executing
   // a strict sandbox escalation. Keep the ordinary check for unverified pwsh tools.
   const nativeEscalation = toolName.toLowerCase() === 'bash'
@@ -216,7 +267,8 @@ export function evaluateDshToolApproval(
       ? rawArgs.justification.trim()
       : '';
     const strictlyWidensSandbox = justification.length > 0 && (
-      (request.permissionPreset === DshPermissionPreset.WorkspaceWrite
+      ((request.permissionPreset === DshPermissionPreset.WorkspaceWrite
+        || request.permissionPreset === DshPermissionPreset.CustomScope)
         && requestedSandbox === DshPermissionPreset.FullAccess)
       || (request.permissionPreset === DshPermissionPreset.ReadOnly
         && (requestedSandbox === DshPermissionPreset.WorkspaceWrite

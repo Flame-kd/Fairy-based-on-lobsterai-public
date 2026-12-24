@@ -30,6 +30,7 @@ import {
   CoworkSessionStatusValue,
 } from '../../../shared/cowork/constants';
 import {
+  DSH_CUSTOM_SCOPE_ROOTS_KV_KEY,
   DSH_ECOSYSTEM_PARTITION,
   DSH_PERMISSION_PRESET_KV_KEY,
   DSH_PROFILE_DIR_NAME,
@@ -38,6 +39,7 @@ import {
   DshOpsAction,
   type DshPermissionPreset,
   type DshProgressiveCapability,
+  normalizeDshCustomScopeRoots,
   parseDshPermissionPreset,
   WORKSPACES_DIR_NAME,
 } from '../../../shared/dshEngine/hostConstants';
@@ -576,6 +578,7 @@ export class DshBootstrap {
     delete(key: string): void;
   };
   private defaultPermissionPreset: DshPermissionPreset;
+  private customScopeRoots: string[];
   private readonly bridgeWiring: {
     syncDynamicHostTools: () => Promise<Record<string, unknown>>;
     dispose: () => void;
@@ -615,6 +618,13 @@ export class DshBootstrap {
 
     this.kvStorage = createSqliteKvStoragePort(options.db);
     this.defaultPermissionPreset = resolveInitialDshPermissionPreset(options.db, this.kvStorage);
+    this.customScopeRoots = [];
+    try {
+      const rawRoots = this.kvStorage.get(DSH_CUSTOM_SCOPE_ROOTS_KV_KEY);
+      if (rawRoots) this.customScopeRoots = normalizeDshCustomScopeRoots(JSON.parse(rawRoots));
+    } catch {
+      this.customScopeRoots = [];
+    }
     this.cleanShutdownMarkerPath = path.join(
       options.userDataDir,
       DSH_PROFILE_DIR_NAME,
@@ -921,7 +931,8 @@ export class DshBootstrap {
       toolProviders: options.toolProviders,
     });
 
-    // Seed initial persisted permission preset & memory policy into DshHostManager so they replay on boot.
+    // Seed initial persisted permission preset, custom-scope roots & memory policy into DshHostManager so they replay on boot.
+    void this.hostManager.setCustomScopeRoots(this.customScopeRoots).catch((): void => undefined);
     void this.hostManager.setPermissionPreset(this.defaultPermissionPreset).catch((): void => undefined);
     if (options.getMemoryEnabled) {
       void this.hostManager
@@ -933,6 +944,10 @@ export class DshBootstrap {
       options.onStatusChange?.(this.mapEffectiveEngineStatus(hostStatus), hostStatus);
       if (hostStatus.phase === DshHostPhase.Ready) {
         this.runtimeAdapter.syncHostConnection();
+        // Account transitions clear the host manager's replay cache; re-publish
+        // the user's custom-scope folders (and default preset) whenever a host
+        // becomes ready so grants survive a restart.
+        void this.hostManager.setCustomScopeRoots(this.customScopeRoots).catch((): void => undefined);
       }
       if (hostStatus.phase === DshHostPhase.Ready && this.lastImInstances) {
         void this.channelsBridge.syncInstances(this.lastImInstances).catch((error) => {
@@ -1091,6 +1106,28 @@ export class DshBootstrap {
     }
     await this.runtimeAdapter.setSessionPermissionPreset(validated, normalizedSessionId, checkAccess);
     return this.getPermissionPreset(normalizedSessionId);
+  }
+
+  getCustomScopeRoots(): string[] {
+    return [...this.customScopeRoots];
+  }
+
+  /** Replaces the extra writable folders granted to `custom-scope`; only existing physical directories are kept. */
+  async setCustomScopeRoots(roots: unknown): Promise<string[]> {
+    const normalized = normalizeDshCustomScopeRoots(roots).filter((root) => {
+      try {
+        const stats = fs.lstatSync(root);
+        return stats.isDirectory() && !stats.isSymbolicLink();
+      } catch {
+        return false;
+      }
+    });
+    this.customScopeRoots = normalized;
+    this.kvStorage.set(DSH_CUSTOM_SCOPE_ROOTS_KV_KEY, JSON.stringify(normalized));
+    await this.hostManager.setCustomScopeRoots(normalized).catch((error) => {
+      console.warn('[DshBootstrap] Failed to publish custom scope roots to DSH host:', error);
+    });
+    return [...normalized];
   }
 
   private broadcastScheduledTaskEvent(channel: string, payload?: unknown): void {

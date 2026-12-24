@@ -10879,6 +10879,11 @@ if (!gotTheLock) {
       if (sessionId && (!current() || !canViewCoworkSession(sessionId))) throw new Error(t('authAccountChanged'));
       return result;
     },
+    getCustomScopeRoots: () => getDshBootstrap().getCustomScopeRoots(),
+    setCustomScopeRoots: async roots => {
+      if (!accountRuntimeReady || !remoteCredentialsAllowed) throw new Error(t('authAccountChanged'));
+      return getDshBootstrap().setCustomScopeRoots(roots);
+    },
   });
 
   registerMigrationV2Handlers({

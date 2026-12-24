@@ -2739,16 +2739,26 @@ interface IElectronAPI {
     copyCliShimCommand: () => Promise<{ ok: boolean; cliShimPath?: string; error?: string }>;
     getPermissionPreset: (sessionId?: string) => Promise<{
       ok: boolean;
-      preset: 'read-only' | 'workspace-write' | 'danger-full-access';
-      defaultPreset: 'read-only' | 'workspace-write' | 'danger-full-access';
+      preset: 'read-only' | 'workspace-write' | 'custom-scope' | 'danger-full-access';
+      defaultPreset: 'read-only' | 'workspace-write' | 'custom-scope' | 'danger-full-access';
     }>;
     setPermissionPreset: (
-      preset: 'read-only' | 'workspace-write' | 'danger-full-access',
+      preset: 'read-only' | 'workspace-write' | 'custom-scope' | 'danger-full-access',
       sessionId?: string,
     ) => Promise<{
       ok: boolean;
-      preset?: 'read-only' | 'workspace-write' | 'danger-full-access';
-      defaultPreset?: 'read-only' | 'workspace-write' | 'danger-full-access';
+      preset?: 'read-only' | 'workspace-write' | 'custom-scope' | 'danger-full-access';
+      defaultPreset?: 'read-only' | 'workspace-write' | 'custom-scope' | 'danger-full-access';
+      error?: string;
+    }>;
+    getCustomScopeRoots: () => Promise<{
+      ok: boolean;
+      roots: string[];
+      error?: string;
+    }>;
+    setCustomScopeRoots: (roots: string[]) => Promise<{
+      ok: boolean;
+      roots: string[];
       error?: string;
     }>;
   };

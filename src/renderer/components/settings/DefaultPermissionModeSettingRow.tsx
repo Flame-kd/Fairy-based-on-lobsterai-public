@@ -11,6 +11,7 @@ import {
   shouldApplyPermissionPresetEvent,
 } from '../../services/dshHost';
 import { i18nService } from '../../services/i18n';
+import CustomScopeFoldersDialog from '../cowork/CustomScopeFoldersDialog';
 import FullAccessConfirmDialog from '../cowork/FullAccessConfirmDialog';
 import {
   getPermissionPresetOption,
@@ -27,6 +28,8 @@ const DefaultPermissionModeSettingRow: React.FC = () => {
   const [preset, setPreset] = useState<DshPermissionPreset>(DEFAULT_DSH_PERMISSION_PRESET);
   const [updating, setUpdating] = useState(false);
   const [confirmFullAccessOpen, setConfirmFullAccessOpen] = useState(false);
+  const [customScopeOpen, setCustomScopeOpen] = useState(false);
+  const [savingCustomScope, setSavingCustomScope] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -70,7 +73,12 @@ const DefaultPermissionModeSettingRow: React.FC = () => {
 
   const handleChange = (value: string) => {
     const nextPreset = value as DshPermissionPreset;
-    if (nextPreset === preset || updating) return;
+    if (updating) return;
+    if (nextPreset === DshPermissionPreset.CustomScope) {
+      setCustomScopeOpen(true);
+      return;
+    }
+    if (nextPreset === preset) return;
     if (requiresPermissionPresetConfirmation(preset, nextPreset)) {
       setConfirmFullAccessOpen(true);
       return;
@@ -81,6 +89,26 @@ const DefaultPermissionModeSettingRow: React.FC = () => {
   const handleConfirmFullAccess = async () => {
     await applyPreset(DshPermissionPreset.FullAccess);
     setConfirmFullAccessOpen(false);
+  };
+
+  const handleConfirmCustomScope = async (roots: string[]) => {
+    if (savingCustomScope) return;
+    setSavingCustomScope(true);
+    try {
+      const saved = await dshHostService.setCustomScopeRoots(roots);
+      if (!saved.ok) {
+        console.warn('[DefaultPermissionModeSettingRow] failed to save custom scope folders:', saved.error ?? 'unknown error');
+        return;
+      }
+      if (preset !== DshPermissionPreset.CustomScope) {
+        const res = await dshHostService.setPermissionPreset(DshPermissionPreset.CustomScope);
+        if (!res.ok) return;
+        setPreset(res.defaultPreset ?? res.preset ?? DshPermissionPreset.CustomScope);
+      }
+      setCustomScopeOpen(false);
+    } finally {
+      setSavingCustomScope(false);
+    }
   };
 
   return (
@@ -112,6 +140,12 @@ const DefaultPermissionModeSettingRow: React.FC = () => {
         confirming={updating}
         onCancel={() => setConfirmFullAccessOpen(false)}
         onConfirm={() => { void handleConfirmFullAccess(); }}
+      />
+      <CustomScopeFoldersDialog
+        isOpen={customScopeOpen}
+        saving={savingCustomScope}
+        onCancel={() => setCustomScopeOpen(false)}
+        onConfirm={(roots) => { void handleConfirmCustomScope(roots); }}
       />
     </div>
   );

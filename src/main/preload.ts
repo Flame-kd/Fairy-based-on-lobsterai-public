@@ -2170,6 +2170,9 @@ contextBridge.exposeInMainWorld('electron', {
     getPermissionPreset: (sessionId?: string) => ipcRenderer.invoke(DshHostIpc.GetPermissionPreset, sessionId),
     setPermissionPreset: (preset: string, sessionId?: string) =>
       ipcRenderer.invoke(DshHostIpc.SetPermissionPreset, { preset, ...(sessionId ? { sessionId } : {}) }),
+    getCustomScopeRoots: () => ipcRenderer.invoke(DshHostIpc.GetCustomScopeRoots),
+    setCustomScopeRoots: (roots: string[]) =>
+      ipcRenderer.invoke(DshHostIpc.SetCustomScopeRoots, { roots }),
   },
   migrationV2: {
     getReport: () => ipcRenderer.invoke(MigrationV2Ipc.GetReport),

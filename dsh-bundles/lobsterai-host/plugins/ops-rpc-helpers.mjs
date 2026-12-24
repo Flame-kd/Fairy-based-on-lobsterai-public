@@ -9,7 +9,13 @@ export const VALID_PERMISSION_PRESETS = new Set([
   'read-only',
   'workspace-write',
   'danger-full-access',
+  // LobsterAI custom scope: workspace-write plus a user-managed list of extra
+  // writable folders. Not a DSH built-in preset; the host registers it.
+  'custom-scope',
 ]);
+
+/** Preset whose sandbox is LobsterAI's custom writable-folder scope. */
+export const CUSTOM_SCOPE_PRESET = 'custom-scope';
 
 /**
  * Derive a deterministic W3C 32-hex trace ID for an externally initiated DSH

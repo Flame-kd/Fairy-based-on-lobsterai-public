@@ -148,6 +148,7 @@ export const DshOpsAction = {
   SyncHostTools: 'syncHostTools',
   SyncWebAccessPolicy: 'syncWebAccessPolicy',
   SetPermissionPreset: 'setPermissionPreset',
+  SetCustomScopeRoots: 'setCustomScopeRoots',
   ListPluginSkills: 'listPluginSkills',
 } as const;
 export type DshOpsAction = typeof DshOpsAction[keyof typeof DshOpsAction];
@@ -174,11 +175,39 @@ export type DshChannelState = typeof DshChannelState[keyof typeof DshChannelStat
 export const DshPermissionPreset = {
   ReadOnly: 'read-only',
   WorkspaceWrite: 'workspace-write',
+  /** Workspace-write plus a user-managed list of extra writable folders. */
+  CustomScope: 'custom-scope',
   FullAccess: 'danger-full-access',
 } as const;
 export type DshPermissionPreset = typeof DshPermissionPreset[keyof typeof DshPermissionPreset];
 
 export const DEFAULT_DSH_PERMISSION_PRESET: DshPermissionPreset = DshPermissionPreset.WorkspaceWrite;
+export const DSH_CUSTOM_SCOPE_ROOTS_KV_KEY = 'dsh.permissionPreset.customScopeRoots';
+/** Upper bound on extra folders granted to the custom permission scope. */
+export const DSH_CUSTOM_SCOPE_ROOTS_LIMIT = 32;
+
+/** Normalize a persisted custom-scope folder list: absolute, deduplicated, bounded. */
+export function normalizeDshCustomScopeRoots(value: unknown): string[] {
+  const raw = Array.isArray(value) ? value : [];
+  const seen = new Set<string>();
+  const roots: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || trimmed.length > 4096 || trimmed.includes('\0')) continue;
+    if (!isAbsoluteDshRootPath(trimmed)) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    roots.push(trimmed);
+    if (roots.length >= DSH_CUSTOM_SCOPE_ROOTS_LIMIT) break;
+  }
+  return roots;
+}
+
+function isAbsoluteDshRootPath(value: string): boolean {
+  return /^[a-zA-Z]:[\\/]/.test(value) || value.startsWith('/');
+}
 export const DEFAULT_DSH_AGENT_PRESET_ID = 'lobsterai';
 export const DSH_BUILTIN_DEVELOPER_AGENT_PRESET_IDS = [
   'standard',
@@ -194,6 +223,7 @@ export function parseDshPermissionPreset(value: unknown): DshPermissionPreset | 
   if (
     trimmed === DshPermissionPreset.ReadOnly
     || trimmed === DshPermissionPreset.WorkspaceWrite
+    || trimmed === DshPermissionPreset.CustomScope
     || trimmed === DshPermissionPreset.FullAccess
   ) {
     return trimmed;
@@ -344,6 +374,8 @@ export const DshHostIpc = {
   CopyCliShimCommand: 'dshHost:copyCliShimCommand',
   GetPermissionPreset: 'dshHost:getPermissionPreset',
   SetPermissionPreset: 'dshHost:setPermissionPreset',
+  GetCustomScopeRoots: 'dshHost:getCustomScopeRoots',
+  SetCustomScopeRoots: 'dshHost:setCustomScopeRoots',
 } as const;
 export type DshHostIpc = typeof DshHostIpc[keyof typeof DshHostIpc];
 

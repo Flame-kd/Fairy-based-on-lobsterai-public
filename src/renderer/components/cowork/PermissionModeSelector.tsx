@@ -2,6 +2,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   EyeIcon,
+  FolderIcon,
   ShieldCheckIcon,
   ShieldExclamationIcon,
 } from '@heroicons/react/24/outline';
@@ -19,6 +20,7 @@ import {
   shouldApplyPermissionPresetEvent,
 } from '../../services/dshHost';
 import { i18nService } from '../../services/i18n';
+import CustomScopeFoldersDialog from './CustomScopeFoldersDialog';
 import FullAccessConfirmDialog from './FullAccessConfirmDialog';
 import {
   getPermissionPresetOption,
@@ -35,6 +37,7 @@ interface PermissionModeSelectorProps {
 const PRESET_ICONS: Record<DshPermissionPreset, React.ComponentType<{ className?: string }>> = {
   [DshPermissionPreset.ReadOnly]: EyeIcon,
   [DshPermissionPreset.WorkspaceWrite]: ShieldCheckIcon,
+  [DshPermissionPreset.CustomScope]: FolderIcon,
   [DshPermissionPreset.FullAccess]: ShieldExclamationIcon,
 };
 
@@ -47,6 +50,8 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
   const [open, setOpen] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [confirmFullAccessOpen, setConfirmFullAccessOpen] = useState(false);
+  const [customScopeOpen, setCustomScopeOpen] = useState(false);
+  const [savingCustomScope, setSavingCustomScope] = useState(false);
   const [menuPos, setMenuPos] = useState<{ left: number; bottom: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -146,7 +151,13 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
 
   const handleSelect = (nextPreset: DshPermissionPreset) => {
     setOpen(false);
-    if (nextPreset === preset || updating) return;
+    if (updating) return;
+    if (nextPreset === DshPermissionPreset.CustomScope) {
+      // Always open the folder editor; confirming saves the folders and enables the mode.
+      setCustomScopeOpen(true);
+      return;
+    }
+    if (nextPreset === preset) return;
     if (requiresPermissionPresetConfirmation(preset, nextPreset)) {
       setConfirmFullAccessOpen(true);
       return;
@@ -157,6 +168,29 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
   const handleConfirmFullAccess = async () => {
     await applyPreset(DshPermissionPreset.FullAccess);
     setConfirmFullAccessOpen(false);
+  };
+
+  const handleConfirmCustomScope = async (roots: string[]) => {
+    if (savingCustomScope) return;
+    setSavingCustomScope(true);
+    try {
+      const saved = await dshHostService.setCustomScopeRoots(roots);
+      if (!saved.ok) {
+        console.warn('[PermissionModeSelector] failed to save custom scope folders:', saved.error ?? 'unknown error');
+        return;
+      }
+      if (preset !== DshPermissionPreset.CustomScope) {
+        const res = await dshHostService.setPermissionPreset(
+          DshPermissionPreset.CustomScope,
+          normalizedSessionId,
+        );
+        if (!res.ok) return;
+        setPreset(res.preset ?? DshPermissionPreset.CustomScope);
+      }
+      setCustomScopeOpen(false);
+    } finally {
+      setSavingCustomScope(false);
+    }
   };
 
   return (
@@ -237,6 +271,12 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
         confirming={updating}
         onCancel={() => setConfirmFullAccessOpen(false)}
         onConfirm={() => { void handleConfirmFullAccess(); }}
+      />
+      <CustomScopeFoldersDialog
+        isOpen={customScopeOpen}
+        saving={savingCustomScope}
+        onCancel={() => setCustomScopeOpen(false)}
+        onConfirm={(roots) => { void handleConfirmCustomScope(roots); }}
       />
     </div>
   );

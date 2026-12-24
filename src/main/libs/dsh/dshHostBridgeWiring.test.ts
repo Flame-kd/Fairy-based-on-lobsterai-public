@@ -37,6 +37,40 @@ const cleanupPaths: string[] = [];
 const openServices: LobsterMemoryService[] = [];
 const openDbs: Database.Database[] = [];
 
+test('custom scope allows file mutations inside granted folders and keeps the normal path outside', () => {
+  const roots = ['E:\\projects\\alpha', 'D:\\notes'];
+  const inside = { toolName: 'write', args: { file_path: 'E:\\projects\\alpha\\docs\\a.md' }, agentId: 'main' };
+  const outside = { toolName: 'write', args: { file_path: 'E:\\projects\\beta\\b.md' }, agentId: 'main' };
+
+  expect(evaluateDshToolApproval({
+    ...inside, permissionPreset: DshPermissionPreset.CustomScope, customScopeRoots: roots,
+  })).toEqual({ kind: 'allow' });
+  expect(evaluateDshToolApproval({
+    ...outside, permissionPreset: DshPermissionPreset.CustomScope, customScopeRoots: roots,
+  }).kind).toBe('passthrough');
+  // Same folder grants do not widen workspace-write behavior.
+  expect(evaluateDshToolApproval({
+    ...inside, permissionPreset: DshPermissionPreset.WorkspaceWrite,
+  }).kind).toBe('passthrough');
+  // A prefix that is not a real path boundary never grants access.
+  expect(evaluateDshToolApproval({
+    toolName: 'write', args: { file_path: 'E:\\projects\\alphabet\\c.md' }, agentId: 'main',
+    permissionPreset: DshPermissionPreset.CustomScope, customScopeRoots: roots,
+  }).kind).toBe('passthrough');
+});
+
+test('custom scope leaves shell commands on the ordinary approval path', () => {
+  const req = {
+    toolName: 'pwsh',
+    args: { command: 'rm -rf C:\\outside\\x' },
+    agentId: 'main',
+    pwshArgumentsAttested: true,
+    permissionPreset: DshPermissionPreset.CustomScope,
+    customScopeRoots: ['E:\\projects\\alpha'],
+  };
+  expect(evaluateDshToolApproval(req).kind).not.toBe('allow');
+});
+
 test('skill installation respects the desktop permission preset, allow-session rules, and read-only inspect', () => {
   const req = { toolName: DSH_SKILL_INSTALL_TOOL, args: { action: DshSkillInstallAction.Install }, agentId: 'main' };
   const allowSkillRule = {

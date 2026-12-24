@@ -225,6 +225,8 @@ export interface DshHostSessionContext {
   memoryEnabled?: boolean;
   permissionPreset?: DshPermissionPreset;
   permissionPresetExplicit?: boolean;
+  /** Extra writable folders granted to `custom-scope` sessions. */
+  customScopeRoots?: string[];
   unlockedCapabilities?: DshProgressiveCapability[];
   contextWindowSelection?: string | null;
   contextWindowOverride?: number | null;
@@ -262,6 +264,8 @@ export interface DshBridgeApprovalEvaluateRequest {
   coworkSessionId?: string;
   executionMode?: string;
   permissionPreset?: DshPermissionPreset;
+  /** Extra writable folders granted to `custom-scope` sessions. */
+  customScopeRoots?: string[];
 }
 
 function parseWorkspaceDeletion(value: unknown): DshApprovalCallContext['workspaceDeletion'] {
@@ -679,6 +683,7 @@ export class DshHostManager extends EventEmitter {
   } | null = null;
   private readonly lastSubagentBindings = new Map<string, DshSubagentAgentBinding>();
   private lastPermissionPreset: DshPermissionPreset = DEFAULT_DSH_PERMISSION_PRESET;
+  private lastCustomScopeRoots: string[] = [];
   private readonly lastSessionPermissionPresets = new Map<string, DshPermissionPreset>();
   private readonly approvalCallContexts = new Map<string, DshApprovalCallContext>();
 
@@ -861,6 +866,7 @@ export class DshHostManager extends EventEmitter {
     this.lastAgentSync = null;
     this.lastSubagentBindings.clear();
     this.lastSessionPermissionPresets.clear();
+    this.lastCustomScopeRoots = [];
     this.approvalCallContexts.clear();
   }
 
@@ -1069,7 +1075,10 @@ export class DshHostManager extends EventEmitter {
     } else if (context.permissionPresetExplicit && context.permissionPreset) {
       this.lastSessionPermissionPresets.set(context.sessionId, context.permissionPreset);
     }
-    return this.getClient().callOps(DshOpsAction.BindSessionContext, context);
+    const payload = context.customScopeRoots === undefined && !context.unbind && this.lastCustomScopeRoots.length > 0
+      ? { ...context, customScopeRoots: this.lastCustomScopeRoots }
+      : context;
+    return this.getClient().callOps(DshOpsAction.BindSessionContext, payload);
   }
 
   async deleteSessionFiles(sessionId: string): Promise<Record<string, unknown>> {
@@ -1094,6 +1103,13 @@ export class DshHostManager extends EventEmitter {
       preset,
       ...(sessionId ? { sessionId } : {}),
     }, AbortSignal.timeout(5000), checkAccess);
+  }
+
+  /** Publishes the custom-scope folder grants to the host; re-registers live sessions. */
+  async setCustomScopeRoots(roots: string[]): Promise<Record<string, unknown>> {
+    this.lastCustomScopeRoots = [...roots];
+    if (!this.isReady() && !this.hasLiveHost()) return { deferred: true, roots: this.lastCustomScopeRoots };
+    return this.getClient().callOps(DshOpsAction.SetCustomScopeRoots, { roots: this.lastCustomScopeRoots }, AbortSignal.timeout(5000));
   }
 
   consumeApprovalCallContext(callId: string): DshApprovalCallContext | null {
@@ -1273,6 +1289,9 @@ export class DshHostManager extends EventEmitter {
         replace: true,
       });
     }
+    await client.callOps(DshOpsAction.SetCustomScopeRoots, {
+      roots: this.lastCustomScopeRoots,
+    });
     await client.callOps(DshOpsAction.SetPermissionPreset, {
       preset: this.lastPermissionPreset,
     });
@@ -1628,6 +1647,7 @@ export class DshHostManager extends EventEmitter {
         const permissionPreset =
           rawPreset === DshPermissionPreset.ReadOnly
           || rawPreset === DshPermissionPreset.WorkspaceWrite
+          || rawPreset === DshPermissionPreset.CustomScope
           || rawPreset === DshPermissionPreset.FullAccess
             ? rawPreset
             : undefined;
@@ -1677,6 +1697,9 @@ export class DshHostManager extends EventEmitter {
           coworkSessionId: typeof body.coworkSessionId === 'string' ? body.coworkSessionId : undefined,
           executionMode: typeof body.executionMode === 'string' ? body.executionMode : undefined,
           permissionPreset,
+          customScopeRoots: permissionPreset === DshPermissionPreset.CustomScope
+            ? this.lastCustomScopeRoots
+            : undefined,
         });
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify(decision));

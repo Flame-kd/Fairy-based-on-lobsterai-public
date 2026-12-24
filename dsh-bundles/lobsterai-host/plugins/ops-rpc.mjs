@@ -18,7 +18,7 @@
  * - `deleteSessionFiles`: cancel/stop live agent and delete persisted JSONL session dir
  */
 
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { appendPluginRecord, interruptedTurnClosers } from '@deepseek-ai/dsh-session';
@@ -29,6 +29,7 @@ import { reconcileMcpServers } from './mcp-sync-helpers.mjs';
 import { normalizeMcpToolFilter } from './mcp-tool-filter-helpers.mjs';
 import { canonicalizeProviderId } from './model-bridge-helpers.mjs';
 import {
+  CUSTOM_SCOPE_PRESET,
   mergeBoundSessionContext,
   resolveFallbackAgentContextForExternalSession,
   syncBoundSessionTitle,
@@ -307,17 +308,122 @@ export function apply(ctx) {
 
   state.syncMcpServers = syncMcpServers;
 
+  /**
+   * Register the LobsterAI-only `custom-scope` preset on the live DSH
+   * permission table so `permissionPresets.set(session, 'custom-scope')` works
+   * in the real session log. It shares the `workspace-write` sandbox + `ask`
+   * approval bundle; extra writable folders ride on `sandboxPolicy.
+   * registerWritableRoot`, not on the preset bundle.
+   */
+  function registerCustomScopePreset(scope = ctx) {
+    const permissionPresets = scope.get('permissionPresets');
+    if (!permissionPresets || !permissionPresets.presets) return false;
+    if (Object.hasOwn(permissionPresets.presets, CUSTOM_SCOPE_PRESET)) return true;
+    try {
+      permissionPresets.presets[CUSTOM_SCOPE_PRESET] = {
+        sandbox: 'workspace-write',
+        approval: 'ask',
+      };
+      return true;
+    } catch (error) {
+      ctx.logger.warn(
+        `[LobsterAI:OpsRpc] failed to register "${CUSTOM_SCOPE_PRESET}" permission preset: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return false;
+    }
+  }
+
+  /** Release every extra writable root previously granted to one live session. */
+  function clearCustomScopeGrants(sessionId) {
+    const disposers = state.customScopeGrantDisposers.get(sessionId);
+    if (!disposers) return;
+    state.customScopeGrantDisposers.delete(sessionId);
+    for (const dispose of disposers) {
+      try {
+        dispose();
+      } catch { /* Disposal is best-effort; the session may already be gone. */ }
+    }
+  }
+
+  /**
+   * Re-derive one live session's custom writable folders from the current
+   * global grants. Grants are runtime-only: they are re-registered whenever a
+   * session is bound/re-applied.
+   *
+   * Only existing, non-symlinked directories are registered: DSH validates
+   * every extra root on each `sandboxPolicy.resolve()` and throws
+   * `SANDBOX_INVALID_ROOT` when one is missing, which would otherwise break
+   * even workspace writes for the whole session.
+   */
+  function syncCustomScopeGrantsForAgent(agent, preset) {
+    const sessionId = agent?.id || agent?.session?.id;
+    if (!sessionId || !agent.session) return;
+    clearCustomScopeGrants(sessionId);
+    if (preset !== CUSTOM_SCOPE_PRESET) return;
+    const roots = Array.isArray(state.customScopeRoots) ? state.customScopeRoots : [];
+    if (roots.length === 0) return;
+    const sandboxPolicy = ctx.get('sandboxPolicy');
+    if (!sandboxPolicy || typeof sandboxPolicy.registerWritableRoot !== 'function') return;
+    const disposers = [];
+    for (const root of roots) {
+      if (!isGrantableDirectory(root)) continue;
+      try {
+        const dispose = sandboxPolicy.registerWritableRoot(agent.session, root);
+        if (typeof dispose === 'function') disposers.push(dispose);
+      } catch (error) {
+        ctx.logger.warn(
+          `[LobsterAI:OpsRpc] failed to grant custom scope folder "${root}" to session "${sessionId}": ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+    if (disposers.length > 0) state.customScopeGrantDisposers.set(sessionId, disposers);
+  }
+
+  /** A grantable custom-scope folder: an existing physical directory. */
+  function isGrantableDirectory(root) {
+    if (typeof root !== 'string' || root.length === 0) return false;
+    try {
+      const stats = lstatSync(root);
+      return stats.isDirectory() && !stats.isSymbolicLink();
+    } catch {
+      return false;
+    }
+  }
+
+  /** Re-apply custom scope grants to every live top-level session currently on it. */
+  function syncAllCustomScopeGrants() {
+    const agents = ctx.get('agents');
+    if (!agents || typeof agents.list !== 'function') return;
+    for (const agent of agents.list()) {
+      if (agent?.session?.header?.origin === 'subagent') continue;
+      const bound = state.sessionContexts.get(agent.id || agent.session?.id);
+      const explicit = bound?.permissionPreset;
+      const preset = explicit || state.defaultPermissionPreset;
+      if (preset === CUSTOM_SCOPE_PRESET) {
+        syncCustomScopeGrantsForAgent(agent, preset);
+      } else {
+        // Session switched away from custom scope: drop any stale grants.
+        const sid = agent.id || agent.session?.id;
+        if (sid) clearCustomScopeGrants(sid);
+      }
+    }
+  }
+
   function applyPermissionPresetToAgent(agent, preset, options = {}) {
     if (!agent || !agent.session || !VALID_PERMISSION_PRESETS.has(preset)) return false;
     // dsh applies the delegation's sandbox on top of its parent's permissions.
     if (agent.session.header?.origin === 'subagent') return false;
     const permissionPresets = ctx.get('permissionPresets');
     if (!permissionPresets || typeof permissionPresets.set !== 'function') return false;
+    if (preset === CUSTOM_SCOPE_PRESET) registerCustomScopePreset();
     try {
       const current = typeof permissionPresets.current === 'function'
         ? permissionPresets.current(agent.session)
         : undefined;
-      if (current === preset) return true;
+      if (current === preset) {
+        syncCustomScopeGrantsForAgent(agent, preset);
+        return true;
+      }
       // Call `approval.setPolicy` BEFORE `permissionPresets.set` so `setPolicy`
       // observes the previous effective policy and emits its model switch notice
       // instead of silently returning early after `permissionPresets.set` already
@@ -333,7 +439,9 @@ export function apply(ctx) {
         }
       }
       permissionPresets.set(agent.session, preset);
-      return permissionPresets.current?.(agent.session) === preset;
+      const applied = permissionPresets.current?.(agent.session) === preset;
+      if (applied) syncCustomScopeGrantsForAgent(agent, preset);
+      return applied;
     } catch (error) {
       ctx.logger.warn(
         `[LobsterAI:OpsRpc] failed to apply permission preset "${preset}" to session "${agent.id}": ${error instanceof Error ? error.message : String(error)}`,
@@ -368,6 +476,20 @@ export function apply(ctx) {
       void attachSessionToWorkspace(ctx, sid, sessionCwd);
     }
   });
+
+  // Custom-scope grants are runtime-only DSH effects: release them when the
+  // session's agent is disposed so a later resume re-registers a fresh set.
+  ctx.on('agent/disposed', ({ agent }) => {
+    const sid = agent?.id || agent?.session?.id;
+    if (sid) clearCustomScopeGrants(sid);
+  });
+
+  // permissionPresets may activate after this plugin; register as soon as it exists.
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['permissionPresets'], (scope) => {
+      registerCustomScopePreset(scope);
+    });
+  }
 
   ctx.connection.fetch.register({
     path: OPS_ROUTE_PATH,
@@ -753,6 +875,35 @@ export function apply(ctx) {
             });
           }
 
+          case 'setCustomScopeRoots': {
+            const p = payload && typeof payload === 'object' ? payload : {};
+            const input = Array.isArray(p.roots) ? p.roots : [];
+            const next = [];
+            const seen = new Set();
+            for (const item of input) {
+              if (typeof item !== 'string') continue;
+              const trimmed = item.trim();
+              if (!trimmed || trimmed.includes('\0')) continue;
+              if (!/^[a-zA-Z]:[\\/]/.test(trimmed) && !trimmed.startsWith('/')) continue;
+              if (!isGrantableDirectory(trimmed)) continue;
+              const key = trimmed.toLowerCase();
+              if (seen.has(key)) continue;
+              seen.add(key);
+              next.push(trimmed);
+              if (next.length >= 32) break;
+            }
+            state.customScopeRoots = next;
+            // Re-derive runtime grants for every live session currently on custom scope.
+            syncAllCustomScopeGrants();
+            return jsonResponse({
+              ok: true,
+              result: {
+                roots: next,
+                preset: CUSTOM_SCOPE_PRESET,
+              },
+            });
+          }
+
           case 'syncHostTools': {
             if (!state.syncHostTools) {
               return jsonResponse({ ok: false, error: 'lobster-host-tools is not active' }, 503);
@@ -868,6 +1019,9 @@ export function apply(ctx) {
       try {
         await entry.dispose();
       } catch {}
+    }
+    for (const sid of [...state.customScopeGrantDisposers.keys()]) {
+      clearCustomScopeGrants(sid);
     }
     state.mcpToolFilters.clear();
     state.mcpRegisteredServers.clear();

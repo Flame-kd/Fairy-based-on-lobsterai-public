@@ -32,6 +32,15 @@ export function getHostState(ctx) {
       instanceId: process.env[ENV_KEYS.instanceId] || '',
       searchPolicy: process.env[ENV_KEYS.searchPolicy] || 'allow_all',
       defaultPermissionPreset: 'workspace-write',
+      /**
+       * Extra writable folders granted to the `custom-scope` permission preset.
+       * Runtime-only grants: the host re-applies them per live session and the
+       * Electron main process persists the user's list.
+       * @type {string[]}
+       */
+      customScopeRoots: [],
+      /** @type {Map<string, (() => void)[]>} session -> disposers of granted writable roots */
+      customScopeGrantDisposers: new Map(),
       memoryEnabled: true,
       /** @type {Map<string, Record<string, unknown>>} */
       sessionContexts: new Map(),

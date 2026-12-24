@@ -824,4 +824,32 @@ export const dshHostService = {
     }
     return res;
   },
+
+  async getCustomScopeRoots(): Promise<string[]> {
+    try {
+      const res = await window.electron.dshHost.getCustomScopeRoots();
+      return res?.ok && Array.isArray(res.roots) ? res.roots : [];
+    } catch {
+      return [];
+    }
+  },
+
+  async setCustomScopeRoots(
+    roots: string[],
+  ): Promise<{ ok: boolean; roots: string[]; error?: string }> {
+    try {
+      const res = await window.electron.dshHost.setCustomScopeRoots(roots);
+      return {
+        ok: res?.ok === true,
+        roots: res?.ok && Array.isArray(res.roots) ? res.roots : roots,
+        ...(res?.error ? { error: res.error } : {}),
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        roots,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  },
 };

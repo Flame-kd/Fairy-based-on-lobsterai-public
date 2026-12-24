@@ -27,6 +27,13 @@ export const PERMISSION_PRESET_OPTIONS: readonly PermissionPresetOptionDescripto
     accentClass: 'text-secondary',
   },
   {
+    value: DshPermissionPreset.CustomScope,
+    labelKey: 'coworkPermissionModeCustomScope',
+    shortLabelKey: 'coworkPermissionModeCustomScopeShort',
+    descKey: 'coworkPermissionModeCustomScopeDesc',
+    accentClass: 'text-secondary',
+  },
+  {
     value: DshPermissionPreset.FullAccess,
     labelKey: 'coworkPermissionModeFullAccess',
     shortLabelKey: 'coworkPermissionModeFullAccessShort',

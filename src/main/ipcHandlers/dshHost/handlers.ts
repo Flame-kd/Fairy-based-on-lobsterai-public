@@ -122,6 +122,8 @@ export interface DshHostIpcDeps {
     preset: DshPermissionPreset,
     sessionId?: string,
   ) => Promise<{ preset: DshPermissionPreset; defaultPreset: DshPermissionPreset }>;
+  getCustomScopeRoots?: () => string[];
+  setCustomScopeRoots?: (roots: unknown) => Promise<string[]>;
 }
 
 function getLivePluginClient(manager: DshHostManager): DshTypertClient | null {
@@ -1030,6 +1032,7 @@ export function registerDshHostHandlers(deps: DshHostIpcDeps): void {
       const preset =
         rawPreset === DshPermissionPreset.ReadOnly
         || rawPreset === DshPermissionPreset.WorkspaceWrite
+        || rawPreset === DshPermissionPreset.CustomScope
         || rawPreset === DshPermissionPreset.FullAccess
           ? rawPreset
           : null;
@@ -1051,4 +1054,24 @@ export function registerDshHostHandlers(deps: DshHostIpcDeps): void {
       }
     },
   );
+
+  ipcMain.handle(DshHostIpc.GetCustomScopeRoots, () => {
+    try {
+      return { ok: true, roots: deps.getCustomScopeRoots?.() ?? [] };
+    } catch (error) {
+      return { ok: false, roots: [], error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  ipcMain.handle(DshHostIpc.SetCustomScopeRoots, async (_event, payload: { roots?: unknown }) => {
+    if (!deps.setCustomScopeRoots) {
+      return { ok: false, roots: [], error: 'Custom scope handler is not configured' };
+    }
+    try {
+      const roots = await deps.setCustomScopeRoots(payload?.roots);
+      return { ok: true, roots };
+    } catch (error) {
+      return { ok: false, roots: [], error: error instanceof Error ? error.message : String(error) };
+    }
+  });
 }

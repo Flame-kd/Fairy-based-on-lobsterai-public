@@ -14,10 +14,11 @@ import {
 } from './permissionPresetOptions';
 
 describe('permissionPresetOptions', () => {
-  test('exposes all three DSH permission presets with localized full, short, and description labels', () => {
+  test('exposes all DSH permission presets with localized full, short, and description labels', () => {
     expect(PERMISSION_PRESET_OPTIONS.map((option) => option.value)).toEqual([
       DshPermissionPreset.ReadOnly,
       DshPermissionPreset.WorkspaceWrite,
+      DshPermissionPreset.CustomScope,
       DshPermissionPreset.FullAccess,
     ]);
 
