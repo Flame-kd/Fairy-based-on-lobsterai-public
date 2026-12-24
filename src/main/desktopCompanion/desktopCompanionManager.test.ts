@@ -384,6 +384,40 @@ describe('gateway readiness', () => {
     }
   });
 
+  test('hides the orb while the Fairy main window is shown and restores it once the window leaves the desktop', () => {
+    values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
+    create();
+
+    // The main window is normally hidden at launch, so the orb is present.
+    expect(mocks.windows).toHaveLength(2);
+    orb().emit('ready-to-show');
+    expect(orb().isVisible()).toBe(true);
+
+    main.show();
+    manager.refreshMainWindowVisibility();
+    expect(orb().destroyed).toBe(true);
+
+    main.hide();
+    manager.refreshMainWindowVisibility();
+    expect(mocks.windows).toHaveLength(3);
+    const restoredOrb = mocks.windows[2];
+    restoredOrb.emit('ready-to-show');
+    expect(restoredOrb.isVisible()).toBe(true);
+  });
+
+  test('never shows the orb while the main window stays presented', () => {
+    values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
+    create();
+    main.show();
+    manager.refreshMainWindowVisibility();
+    expect(mocks.windows[1].destroyed).toBe(true);
+
+    manager.setPreferences({ enabled: false });
+    manager.setPreferences({ enabled: true });
+    expect(mocks.windows).toHaveLength(2);
+    expect(mocks.windows[1].destroyed).toBe(true);
+  });
+
   test('defers a shortcut opening until ready, including when the orb is disabled', () => {
     create(undefined, OpenClawEnginePhase.Starting);
     manager.togglePanel(AnalyticsSource.Shortcut);

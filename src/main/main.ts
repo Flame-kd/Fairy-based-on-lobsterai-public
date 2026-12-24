@@ -16185,6 +16185,13 @@ if (!gotTheLock) {
     mainWindow.on('hide', () => agentBrowserHost?.setWindowVisible(false));
     mainWindow.on('minimize', () => agentBrowserHost?.setWindowVisible(false));
 
+    // The floating orb hides while the main Fairy window is presented and
+    // returns once it is hidden, minimized, or closed to the tray.
+    mainWindow.on('show', () => desktopCompanionManager?.refreshMainWindowVisibility());
+    mainWindow.on('hide', () => desktopCompanionManager?.refreshMainWindowVisibility());
+    mainWindow.on('restore', () => desktopCompanionManager?.refreshMainWindowVisibility());
+    mainWindow.on('minimize', () => desktopCompanionManager?.refreshMainWindowVisibility());
+
     // 处理渲染进程崩溃或退出
     mainWindow.webContents.on('render-process-gone', (_event, details) => {
       authCallbackRouter.markRendererUnavailable();
@@ -16258,6 +16265,7 @@ if (!gotTheLock) {
       isOpenSessionFromNotificationReady = false;
       agentBrowserHost?.setWindowVisible(false);
       mainWindow = null;
+      desktopCompanionManager?.refreshMainWindowVisibility();
     });
 
     windowStatePersist.bindWindowEvents(initialWindowBounds, shouldRestoreMaximized);
@@ -17097,6 +17105,12 @@ if (!gotTheLock) {
       rendererDirectory: path.join(__dirname, '../dist'),
       devServerUrl: isDev ? DEV_SERVER_URL : undefined,
       getMainWindow: () => mainWindow,
+      // The orb yields to a presented main Fairy window and only appears when
+      // that window is hidden, minimized, or closed to the tray.
+      isMainWindowShown: () => {
+        if (!mainWindow || mainWindow.isDestroyed()) return false;
+        return mainWindow.isVisible() && !mainWindow.isMinimized();
+      },
       onPreferencesChanged: () => updateTrayMenu(() => isQuitting ? null : mainWindow),
       openMain: sessionId => {
         if (sessionId && !canViewCoworkSession(sessionId)) return;

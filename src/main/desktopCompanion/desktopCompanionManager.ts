@@ -146,6 +146,12 @@ interface DesktopCompanionOptions {
   rendererDirectory: string;
   devServerUrl?: string;
   getMainWindow(): BrowserWindow | null;
+  /**
+   * Whether the Fairy main window is currently presented on any desktop.
+   * While it is shown the floating orb stays hidden; the orb only returns
+   * when the main window is hidden, minimized, or closed to the tray.
+   */
+  isMainWindowShown?(): boolean;
   getTaskInfo(sessionId: string): CompanionTaskInfo | null;
   openMain(sessionId?: string | null): void;
   openSettings?(): void;
@@ -662,11 +668,33 @@ export class DesktopCompanionManager {
     return !this.authGateBlocked && this.isTaskReady() && this.preferences.enabled && !this.snooze;
   }
 
+  /** Whether the main Fairy window is currently on a desktop. */
+  private isMainWindowShown(): boolean {
+    const shown = this.options.isMainWindowShown?.();
+    if (typeof shown === 'boolean') return shown;
+    const main = this.options.getMainWindow();
+    if (!main || main.isDestroyed()) return false;
+    const minimized = typeof main.isMinimized === 'function' ? main.isMinimized() : false;
+    return main.isVisible() && !minimized;
+  }
+
+  /**
+   * Reconcile orb visibility after a main-window lifecycle change (show,
+   * hide, minimize, restore, close). The orb hides while the main window is
+   * presented and returns once it is not.
+   */
+  refreshMainWindowVisibility(): void {
+    if (this.disposing) return;
+    this.applyActivity();
+  }
+
   /** Reconciles windows and system monitors with preferences and snooze. */
   private applyActivity(): void {
     if (this.disposing || this.capturing) return;
     const present = this.isPresent();
-    if (present) this.showOrb();
+    // The orb yields to the main Fairy window: it stays hidden while that
+    // window is on a desktop and only remains when it is hidden/minimized/closed.
+    if (present && !this.isMainWindowShown()) this.showOrb();
     else this.hideOrb();
     this.selection.sync();
     if (present || this.selection.capability === CompanionCapability.Ready) this.foreground.start();
@@ -680,6 +708,11 @@ export class DesktopCompanionManager {
       if (this.stage.stage.kind === DesktopCompanionStageKind.Drop) this.stage.clear();
     }
     if (!present || this.snooze) { this.stage.clear(); this.results.hide(); }
+    if (this.isMainWindowShown()) {
+      // Nothing anchored to a hidden orb should stay on screen with the main window.
+      this.hidePanel();
+      this.stage.clear();
+    }
   }
 
   private scheduleSnoozeWake(): void {
@@ -776,7 +809,7 @@ export class DesktopCompanionManager {
         }
       });
       onCompanionWindowReadyToShow(win, () => {
-        if (this.disposing || win.isDestroyed() || !this.isPresent()) return;
+        if (this.disposing || win.isDestroyed() || !this.isPresent() || this.isMainWindowShown()) return;
         if (process.platform === 'win32') {
           const target = this.orbBounds();
           const actual = win.getBounds();
@@ -791,6 +824,7 @@ export class DesktopCompanionManager {
       });
       this.orb = win;
     } else if (!this.orb.webContents.isLoadingMainFrame() && !this.orb.isVisible()) {
+      if (this.isMainWindowShown()) return;
       this.orb.showInactive();
       this.analytics.report({ action: AnalyticsAction.Action, source: AnalyticsSource.System,
         interactionType: Interaction.Open, surface: DesktopCompanionSurface.Mascot, skin: this.preferences.skin });
