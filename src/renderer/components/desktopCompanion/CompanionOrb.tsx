@@ -129,7 +129,12 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
       restartFrame = requestAnimationFrame(() => {
         restartFrame = undefined;
         setOrbTransition(transition);
-        clearTimer = setTimeout(() => setOrbTransition(null), DESKTOP_COMPANION_ORB_TEAR_MS);
+        // tear-out ends with the window being destroyed, so the torn state
+        // stays until then: clearing it would flash the intact picture for a
+        // frame right before the orb disappears.
+        if (transition === DesktopCompanionOrbTransition.TearIn) {
+          clearTimer = setTimeout(() => setOrbTransition(null), DESKTOP_COMPANION_ORB_TEAR_MS);
+        }
       });
     };
     play(DesktopCompanionOrbTransition.TearIn);
@@ -345,6 +350,38 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
           dragTiltDeg={moving && skinKind === CompanionSkinKind.Image ? dragTiltDeg : 0}
           onActionCycleComplete={handleActionCycleComplete}
         />
+        {orbTransition && (
+          <>
+            {/* Tear layers: even/odd narrow bands of the same character offset in
+                opposite directions (same idea as the home Fairy eye's state
+                switch). Decorative copies, so they stay out of the hit-testing
+                and accessibility trees. */}
+            <span className="orb-tear orb-tear-a" aria-hidden="true">
+              <CompanionCharacter
+                skin={state.preferences.skin}
+                mood={mood}
+                size={skinKind === CompanionSkinKind.Brand ? DesktopCompanionSize.BrandMark : CHARACTER_SIZE}
+                atlas={atlas}
+                action={action}
+                landing={landing}
+                dragTiltDeg={0}
+                showBadge={false}
+              />
+            </span>
+            <span className="orb-tear orb-tear-b" aria-hidden="true">
+              <CompanionCharacter
+                skin={state.preferences.skin}
+                mood={mood}
+                size={skinKind === CompanionSkinKind.Brand ? DesktopCompanionSize.BrandMark : CHARACTER_SIZE}
+                atlas={atlas}
+                action={action}
+                landing={landing}
+                dragTiltDeg={0}
+                showBadge={false}
+              />
+            </span>
+          </>
+        )}
       </button>
     </div>
   );

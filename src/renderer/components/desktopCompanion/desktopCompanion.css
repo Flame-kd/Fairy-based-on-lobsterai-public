@@ -120,95 +120,93 @@ svg { flex-shrink: 0; }
 @keyframes pop-in { from { opacity: 0; transform: scale(0.9) translateY(6px); } }
 @keyframes fade-up { from { opacity: 0; transform: translateY(4px); } }
 
-/* 鈹€鈹€ Orb tear transition 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
-   The orb tears apart while it appears or disappears (0.5s). Wide horizontal
-   slices slide in opposite directions, with a brief blur and fade so the cut
-   reads as a rip rather than a slide. */
+/* Orb tear transition: the character is cut into many narrow horizontal
+   bands (even rows in layer A, odd rows in layer B). During the 0.5s
+   transition the base picture is hidden and the two layers form it; each
+   layer slides far in the opposite direction, like the home Fairy eye's
+   state-switch glitch. tear-in converges into place, tear-out tears apart. */
+.orb-tear {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  z-index: 3;
+  will-change: transform;
+}
+.orb-tear-a { clip-path: polygon(0 0%, 100% 0%, 100% 2.04%, 0 2.04%, 0 4.49%, 100% 4.49%, 100% 5.96%, 0 5.96%, 0 7.13%, 100% 7.13%, 100% 8.49%, 0 8.49%, 0 10.71%, 100% 10.71%, 100% 12.02%, 0 12.02%, 0 13.55%, 100% 13.55%, 100% 15.83%, 0 15.83%, 0 17.37%, 100% 17.37%, 100% 19.36%, 0 19.36%, 0 21.71%, 100% 21.71%, 100% 24.23%, 0 24.23%, 0 26.07%, 100% 26.07%, 100% 27.54%, 0 27.54%, 0 29.27%, 100% 29.27%, 100% 30.98%, 0 30.98%, 0 32.91%, 100% 32.91%, 100% 34.32%, 0 34.32%, 0 36.62%, 100% 36.62%, 100% 37.81%, 0 37.81%, 0 40.06%, 100% 40.06%, 100% 41.12%, 0 41.12%, 0 42.63%, 100% 42.63%, 100% 44.33%, 0 44.33%, 0 46.2%, 100% 46.2%, 100% 48.15%, 0 48.15%, 0 50.2%, 100% 50.2%, 100% 52.37%, 0 52.37%, 0 53.97%, 100% 53.97%, 100% 56.31%, 0 56.31%, 0 57.37%, 100% 57.37%, 100% 58.47%, 0 58.47%, 0 60.12%, 100% 60.12%, 100% 62.51%, 0 62.51%, 0 63.64%, 100% 63.64%, 100% 65.89%, 0 65.89%, 0 67.91%, 100% 67.91%, 100% 70.28%, 0 70.28%, 0 71.87%, 100% 71.87%, 100% 74.1%, 0 74.1%, 0 76.36%, 100% 76.36%, 100% 78.33%, 0 78.33%, 0 80.4%, 100% 80.4%, 100% 81.89%, 0 81.89%, 0 84.3%, 100% 84.3%, 100% 86.53%, 0 86.53%, 0 88.84%, 100% 88.84%, 100% 90.86%, 0 90.86%, 0 92.62%, 100% 92.62%, 100% 94.81%, 0 94.81%, 0 96.25%, 100% 96.25%, 100% 97.58%, 0 97.58%); }
+.orb-tear-b { clip-path: polygon(0 2.04%, 100% 2.04%, 100% 4.49%, 0 4.49%, 0 5.96%, 100% 5.96%, 100% 7.13%, 0 7.13%, 0 8.49%, 100% 8.49%, 100% 10.71%, 0 10.71%, 0 12.02%, 100% 12.02%, 100% 13.55%, 0 13.55%, 0 15.83%, 100% 15.83%, 100% 17.37%, 0 17.37%, 0 19.36%, 100% 19.36%, 100% 21.71%, 0 21.71%, 0 24.23%, 100% 24.23%, 100% 26.07%, 0 26.07%, 0 27.54%, 100% 27.54%, 100% 29.27%, 0 29.27%, 0 30.98%, 100% 30.98%, 100% 32.91%, 0 32.91%, 0 34.32%, 100% 34.32%, 100% 36.62%, 0 36.62%, 0 37.81%, 100% 37.81%, 100% 40.06%, 0 40.06%, 0 41.12%, 100% 41.12%, 100% 42.63%, 0 42.63%, 0 44.33%, 100% 44.33%, 100% 46.2%, 0 46.2%, 0 48.15%, 100% 48.15%, 100% 50.2%, 0 50.2%, 0 52.37%, 100% 52.37%, 100% 53.97%, 0 53.97%, 0 56.31%, 100% 56.31%, 100% 57.37%, 0 57.37%, 0 58.47%, 100% 58.47%, 100% 60.12%, 0 60.12%, 0 62.51%, 100% 62.51%, 100% 63.64%, 0 63.64%, 0 65.89%, 100% 65.89%, 100% 67.91%, 0 67.91%, 0 70.28%, 100% 70.28%, 100% 71.87%, 0 71.87%, 0 74.1%, 100% 74.1%, 100% 76.36%, 0 76.36%, 0 78.33%, 100% 78.33%, 100% 80.4%, 0 80.4%, 0 81.89%, 100% 81.89%, 100% 84.3%, 0 84.3%, 0 86.53%, 100% 86.53%, 100% 88.84%, 0 88.84%, 0 90.86%, 100% 90.86%, 100% 92.62%, 0 92.62%, 0 94.81%, 100% 94.81%, 100% 96.25%, 0 96.25%, 0 97.58%, 100% 97.58%, 100% 100%, 0 100%); }
+.orb-tear > .companion-character { transition: none; }
 
-.orb-surface[data-orb-transition="tear-in"] .orb-button {
-  animation: orb-tear-in 0.5s steps(1, end) 1 both;
+.orb-surface[data-orb-transition="tear-in"] .orb-tear-a { animation: orb-tear-in-a 0.5s steps(1, end) 1 both; }
+.orb-surface[data-orb-transition="tear-in"] .orb-tear-b { animation: orb-tear-in-b 0.5s steps(1, end) 1 both; }
+.orb-surface[data-orb-transition="tear-out"] .orb-tear-a { animation: orb-tear-out-a 0.5s steps(1, end) 1 both; }
+.orb-surface[data-orb-transition="tear-out"] .orb-tear-b { animation: orb-tear-out-b 0.5s steps(1, end) 1 both; }
+
+/* The base picture steps aside while the band layers carry the image;
+   it returns at the end of tear-in (the attribute is removed after 0.5s,
+   and the layers converge back to zero offset by then). */
+.orb-surface[data-orb-transition="tear-in"] .orb-button > .companion-character { opacity: 1; animation: orb-tear-base-in 0.5s steps(1, end) 1 both; }
+.orb-surface[data-orb-transition="tear-out"] .orb-button > .companion-character { opacity: 0; }
+@keyframes orb-tear-base-in {
+  0%, 99% { opacity: 0; }
+  100% { opacity: 1; }
+}
+.orb-surface[data-orb-transition="tear-out"] .orb-tear-a,
+.orb-surface[data-orb-transition="tear-out"] .orb-tear-b {
+  animation-fill-mode: both;
 }
 
-.orb-surface[data-orb-transition="tear-out"] .orb-button {
-  animation: orb-tear-out 0.5s steps(1, end) 1 both;
+@keyframes orb-tear-in-a {
+  0% { transform: translateX(-32%); }
+  10% { transform: translateX(24%); }
+  22% { transform: translateX(-38%); }
+  34% { transform: translateX(30%); }
+  46% { transform: translateX(-20%); }
+  58% { transform: translateX(16%); }
+  70% { transform: translateX(-10%); }
+  82% { transform: translateX(6%); }
+  92% { transform: translateX(0%); }
+  100% { transform: translateX(0%); }
 }
 
-@keyframes orb-tear-in {
-  0% {
-    opacity: 0;
-    clip-path: polygon(0 0%, 100% 0%, 100% 7%, 0 7%, 0 17%, 100% 17%, 100% 31%, 0 31%, 0 45%, 100% 45%, 100% 62%, 0 62%, 0 76%, 100% 76%, 100% 88%, 0 88%, 0 100%, 100% 100%);
-    transform: translateX(-14%);
-    filter: blur(2px);
-  }
-  12% {
-    opacity: 1;
-    clip-path: polygon(0 4%, 100% 4%, 100% 19%, 0 19%, 0 28%, 100% 28%, 100% 41%, 0 41%, 0 58%, 100% 58%, 100% 70%, 0 70%, 0 81%, 100% 81%, 100% 91%, 0 91%, 0 100%, 100% 100%, 100% 0%, 0 0%, 0 4%);
-    transform: translateX(10%);
-    filter: blur(1px);
-  }
-  30% {
-    opacity: 1;
-    clip-path: polygon(0 0%, 100% 0%, 100% 9%, 0 9%, 0 22%, 100% 22%, 100% 34%, 0 34%, 0 47%, 100% 47%, 100% 60%, 0 60%, 0 73%, 100% 73%, 100% 86%, 0 86%, 0 100%, 100% 100%, 100% 0%, 0 0%);
-    transform: translateX(-6%);
-    filter: blur(0.5px);
-  }
-  52% {
-    opacity: 1;
-    clip-path: polygon(0 0%, 100% 0%, 100% 4%, 0 4%, 0 9%, 100% 9%, 100% 15%, 0 15%, 0 24%, 100% 24%, 100% 33%, 0 33%, 0 44%, 100% 44%, 100% 55%, 0 55%, 0 66%, 100% 66%, 100% 76%, 0 76%, 0 85%, 100% 85%, 100% 94%, 0 94%, 0 100%, 100% 100%);
-    transform: translateX(3%);
-    filter: blur(0.2px);
-  }
-  78% {
-    opacity: 1;
-    clip-path: polygon(0 0%, 100% 0%, 100% 2%, 0 2%, 0 5%, 100% 5%, 100% 9%, 0 9%, 0 14%, 100% 14%, 100% 20%, 0 20%, 0 27%, 100% 27%, 100% 35%, 0 35%, 0 43%, 100% 43%, 100% 52%, 0 52%, 0 60%, 100% 60%, 100% 69%, 0 69%, 0 77%, 100% 77%, 100% 85%, 0 85%, 0 92%, 100% 92%, 100% 100%, 0 100%);
-    transform: translateX(-1%);
-    filter: blur(0);
-  }
-  100% {
-    opacity: 1;
-    clip-path: polygon(0 0%, 100% 0%, 100% 100%, 0 100%);
-    transform: translateX(0);
-    filter: blur(0);
-  }
+@keyframes orb-tear-in-b {
+  0% { transform: translateX(28%); }
+  10% { transform: translateX(-30%); }
+  22% { transform: translateX(34%); }
+  34% { transform: translateX(-26%); }
+  46% { transform: translateX(22%); }
+  58% { transform: translateX(-18%); }
+  70% { transform: translateX(12%); }
+  82% { transform: translateX(-8%); }
+  92% { transform: translateX(0%); }
+  100% { transform: translateX(0%); }
 }
 
-@keyframes orb-tear-out {
-  0% {
-    opacity: 1;
-    clip-path: polygon(0 0%, 100% 0%, 100% 100%, 0 100%);
-    transform: translateX(0);
-    filter: blur(0);
-  }
-  18% {
-    opacity: 1;
-    clip-path: polygon(0 0%, 100% 0%, 100% 6%, 0 6%, 0 14%, 100% 14%, 100% 24%, 0 24%, 0 36%, 100% 36%, 100% 46%, 0 46%, 0 57%, 100% 57%, 100% 68%, 0 68%, 0 79%, 100% 79%, 100% 89%, 0 89%, 0 100%, 100% 100%);
-    transform: translateX(5%);
-    filter: blur(0.5px);
-  }
-  40% {
-    opacity: 1;
-    clip-path: polygon(0 4%, 100% 4%, 100% 15%, 0 15%, 0 26%, 100% 26%, 100% 38%, 0 38%, 0 52%, 100% 52%, 100% 64%, 0 64%, 0 76%, 100% 76%, 100% 88%, 0 88%, 0 100%, 100% 100%, 100% 0%, 0 0%);
-    transform: translateX(-9%);
-    filter: blur(1.2px);
-  }
-  64% {
-    opacity: 0.95;
-    clip-path: polygon(0 8%, 100% 8%, 100% 20%, 0 20%, 0 33%, 100% 33%, 100% 46%, 0 46%, 0 61%, 100% 61%, 100% 74%, 0 74%, 0 87%, 100% 87%, 100% 100%, 0 100%, 0 0%, 100% 0%, 100% 8%, 0 8%);
-    transform: translateX(15%);
-    filter: blur(2px);
-  }
-  86% {
-    opacity: 0.5;
-    clip-path: polygon(0 0%, 100% 0%, 100% 12%, 0 12%, 0 28%, 100% 28%, 100% 44%, 0 44%, 0 62%, 100% 62%, 100% 80%, 0 80%, 0 100%, 100% 100%);
-    transform: translateX(-20%);
-    filter: blur(3px);
-  }
-  100% {
-    opacity: 0;
-    clip-path: polygon(0 0%, 100% 0%, 100% 0%, 0 0%, 0 100%, 100% 100%);
-    transform: translateX(24%) scale(0.92);
-    filter: blur(4px);
-  }
+@keyframes orb-tear-out-a {
+  0% { transform: translateX(0%); }
+  8% { transform: translateX(-14%); }
+  20% { transform: translateX(22%); }
+  32% { transform: translateX(-30%); }
+  44% { transform: translateX(26%); }
+  56% { transform: translateX(-36%); }
+  68% { transform: translateX(30%); }
+  80% { transform: translateX(-34%); }
+  92% { transform: translateX(26%); }
+  100% { transform: translateX(34%); }
+}
+
+@keyframes orb-tear-out-b {
+  0% { transform: translateX(0%); }
+  8% { transform: translateX(12%); }
+  20% { transform: translateX(-24%); }
+  32% { transform: translateX(28%); }
+  44% { transform: translateX(-34%); }
+  56% { transform: translateX(30%); }
+  68% { transform: translateX(-38%); }
+  80% { transform: translateX(32%); }
+  92% { transform: translateX(-28%); }
+  100% { transform: translateX(-36%); }
 }
 
 /* ── Orb ───────────────────────────────────────────────── */
@@ -321,4 +319,9 @@ svg { flex-shrink: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  /* Without the tear animation the band layers would just duplicate the base
+     picture: keep the base visible and drop the layers. */
+  .orb-tear { display: none; }
+  .orb-surface[data-orb-transition="tear-in"] .orb-button > .companion-character,
+  .orb-surface[data-orb-transition="tear-out"] .orb-button > .companion-character { opacity: 1; }
 }
