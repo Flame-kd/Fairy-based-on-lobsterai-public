@@ -139,6 +139,7 @@ import {
   type CompanionQuickAnswerEvent,
   type DesktopCompanionBridge,
   DesktopCompanionIpc,
+  type DesktopCompanionOrbTransition,
   type DesktopCompanionSelection,
   type DesktopCompanionState,
 } from '../shared/desktopCompanion/constants';
@@ -350,6 +351,11 @@ contextBridge.exposeInMainWorld('electron', {
       const handler = (_event: Electron.IpcRendererEvent, event: CompanionQuickAnswerEvent) => callback(event);
       ipcRenderer.on(DesktopCompanionIpc.QuickAnswerEvent, handler);
       return () => ipcRenderer.removeListener(DesktopCompanionIpc.QuickAnswerEvent, handler);
+    },
+    onOrbTransition: callback => {
+      const handler = (_event: Electron.IpcRendererEvent, transition: DesktopCompanionOrbTransition) => callback(transition);
+      ipcRenderer.on(DesktopCompanionIpc.OrbTransition, handler);
+      return () => ipcRenderer.removeListener(DesktopCompanionIpc.OrbTransition, handler);
     },
   } satisfies DesktopCompanionBridge,
   ownership: {

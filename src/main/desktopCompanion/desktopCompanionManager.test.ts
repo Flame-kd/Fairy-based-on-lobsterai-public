@@ -13,10 +13,12 @@ import {
   CompanionPermission,
   DEFAULT_COMPANION_SKIN,
   DEFAULT_DESKTOP_COMPANION_PREFERENCES,
+  DESKTOP_COMPANION_ORB_TEAR_MS,
   DesktopCompanionDragPhase,
   DesktopCompanionFileDragPhase,
   DesktopCompanionIpc,
   DesktopCompanionMainPage,
+  DesktopCompanionOrbTransition,
   DesktopCompanionPanelPlacement,
   DesktopCompanionSelectionCommandType,
   DesktopCompanionSelectionMode,
@@ -252,6 +254,18 @@ function readyPanel(panel = mocks.windows.at(-1)) {
   return invoke(DesktopCompanionIpc.PanelReady, manager.getState().panelOpenRevision, panel.webContents);
 }
 
+/**
+ * The orb plays its tear-out transition before its window is destroyed.
+ * Advance past it so `orb().destroyed` reflects the finished hide.
+ */
+async function flushOrbTearOut() {
+  if (vi.isFakeTimers()) {
+    vi.advanceTimersByTime(DESKTOP_COMPANION_ORB_TEAR_MS);
+    return;
+  }
+  await new Promise(resolve => setTimeout(resolve, DESKTOP_COMPANION_ORB_TEAR_MS + 30));
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(globalShortcut.register).mockReturnValue(true);
@@ -384,7 +398,7 @@ describe('gateway readiness', () => {
     }
   });
 
-  test('hides the orb while the Fairy main window is shown and restores it once the window leaves the desktop', () => {
+  test('hides the orb while the Fairy main window is shown and restores it once the window leaves the desktop', async () => {
     values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
     create();
 
@@ -395,6 +409,7 @@ describe('gateway readiness', () => {
 
     main.show();
     manager.refreshMainWindowVisibility();
+    await flushOrbTearOut();
     expect(orb().destroyed).toBe(true);
 
     main.hide();
@@ -405,11 +420,38 @@ describe('gateway readiness', () => {
     expect(restoredOrb.isVisible()).toBe(true);
   });
 
-  test('never shows the orb while the main window stays presented', () => {
+  test('tears the orb out before destroying it and cancels a pending hide when shown again', () => {
+    values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
+    create();
+    const firstOrb = orb();
+    firstOrb.emit('ready-to-show');
+
+    main.show();
+    manager.refreshMainWindowVisibility();
+    expect(firstOrb.webContents.send).toHaveBeenCalledWith(
+      DesktopCompanionIpc.OrbTransition,
+      DesktopCompanionOrbTransition.TearOut,
+    );
+    expect(firstOrb.destroyed).toBe(false);
+
+    // Shown again within the tear-out window: the destroy is cancelled and the
+    // same window plays its tear-in instead.
+    main.hide();
+    manager.refreshMainWindowVisibility();
+    expect(firstOrb.webContents.send).toHaveBeenLastCalledWith(
+      DesktopCompanionIpc.OrbTransition,
+      DesktopCompanionOrbTransition.TearIn,
+    );
+    expect(mocks.windows).toHaveLength(2);
+    expect(firstOrb.destroyed).toBe(false);
+  });
+
+  test('never shows the orb while the main window stays presented', async () => {
     values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
     create();
     main.show();
     manager.refreshMainWindowVisibility();
+    await flushOrbTearOut();
     expect(mocks.windows[1].destroyed).toBe(true);
 
     manager.setPreferences({ enabled: false });
@@ -438,7 +480,7 @@ describe('gateway readiness', () => {
     expect(mocks.windows).toHaveLength(1);
   });
 
-  test('a restart hides the orb and panel, rejects late show events and retains the draft', () => {
+  test('a restart hides the orb and panel, rejects late show events and retains the draft', async () => {
     values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
     create();
     const originalOrb = orb();
@@ -447,6 +489,7 @@ describe('gateway readiness', () => {
     readyPanel(panel);
     invoke(DesktopCompanionIpc.SetDraft, { prompt: 'Keep this draft', attachments: [] });
     manager.setEnginePhase(OpenClawEnginePhase.Starting);
+    await flushOrbTearOut();
     expect(originalOrb.isDestroyed()).toBe(true);
     expect(panel.isVisible()).toBe(false);
     originalOrb.emit('ready-to-show');
@@ -1081,13 +1124,14 @@ describe('desktop companion lifecycle', () => {
     expect(mocks.windows[1].visible).toBe(false);
   });
 
-  test('turning off persists across launches and does not lose a selected task', () => {
+  test('turning off persists across launches and does not lose a selected task', async () => {
     create();
     manager.setPreferences({ enabled: true });
     expect(foreground.start).toHaveBeenCalled();
     expect(fileDrag.start).toHaveBeenCalled();
     invoke(DesktopCompanionIpc.SelectSession, 'running-task');
     manager.setPreferences({ enabled: false });
+    await flushOrbTearOut();
     expect(orb().destroyed).toBe(true);
     expect(fileDrag.stop).toHaveBeenCalled();
     manager.dispose();
@@ -1219,7 +1263,7 @@ describe('desktop companion lifecycle', () => {
     expect(orb().bounds.x + orb().bounds.width).toBe(1280);
   });
 
-  test('the context menu holds only what changes the companion itself', () => {
+  test('the context menu holds only what changes the companion itself', async () => {
     values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
     create();
     expect(menu().map(item => item.type === 'separator' ? '-' : item.label)).toEqual([
@@ -1227,6 +1271,7 @@ describe('desktop companion lifecycle', () => {
     ]);
     clickMenu('desktopCompanionSnoozeToday');
     expect(manager.getState().snooze?.mode).toBe(DesktopCompanionSnoozeMode.Quiet);
+    await flushOrbTearOut();
     expect(orb().destroyed).toBe(true);
     clickMenu('desktopCompanionWake');
     expect(manager.getState().snooze).toBeNull();
@@ -1749,6 +1794,7 @@ describe('snoozing', () => {
     create();
     manager.setPreferences({ enabled: true });
     manager.snoozeFor(DesktopCompanionSnoozeMode.Hidden);
+    vi.advanceTimersByTime(DESKTOP_COMPANION_ORB_TEAR_MS);
     expect(orb().destroyed).toBe(true);
     expect(manager.getState().snooze?.mode).toBe(DesktopCompanionSnoozeMode.Hidden);
     expect(values.get(DesktopCompanionStoreKey.Snooze)).toMatchObject({ mode: DesktopCompanionSnoozeMode.Hidden });
@@ -1770,6 +1816,7 @@ describe('snoozing', () => {
     vi.mocked(foreground.stop).mockClear();
     vi.mocked(fileDrag.stop).mockClear();
     manager.snoozeFor(DesktopCompanionSnoozeMode.Quiet);
+    vi.advanceTimersByTime(DESKTOP_COMPANION_ORB_TEAR_MS);
     expect(orb().destroyed).toBe(true);
     expect(manager.getState().preferences).toEqual(preferences);
     expect(manager.getState().snooze).toEqual({ mode: DesktopCompanionSnoozeMode.Quiet, until: midnight });

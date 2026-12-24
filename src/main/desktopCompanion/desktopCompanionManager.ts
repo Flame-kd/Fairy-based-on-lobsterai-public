@@ -23,6 +23,7 @@ import {
   type CompanionQuickAnswerRequest,
   type CompanionSurfaceSize,
   DEFAULT_DESKTOP_COMPANION_PREFERENCES,
+  DESKTOP_COMPANION_ORB_TEAR_MS,
   type DesktopCompanionAttachment,
   type DesktopCompanionDraft,
   type DesktopCompanionDragEvent,
@@ -32,6 +33,7 @@ import {
   DesktopCompanionFileDragPhase,
   DesktopCompanionIpc,
   DesktopCompanionMainPage,
+  DesktopCompanionOrbTransition,
   DesktopCompanionPanelPlacement,
   type DesktopCompanionPreferences,
   type DesktopCompanionResult,
@@ -225,6 +227,8 @@ export class DesktopCompanionManager {
   private pendingPanelSource: AnalyticsSource | null = null;
   private pendingMainPage: DesktopCompanionMainPage | null = null;
   private orb: BrowserWindow | null = null;
+  /** Pending destroy of the orb after its tear-out transition. */
+  private orbHideTimer: ReturnType<typeof setTimeout> | undefined;
   private panel: BrowserWindow | null = null;
   private panelVisible = false;
   private panelShowRevision: number | null = null;
@@ -618,6 +622,8 @@ export class DesktopCompanionManager {
 
   dispose(): void {
     this.disposing = true;
+    clearTimeout(this.orbHideTimer);
+    this.orbHideTimer = undefined;
     this.screenshot.dispose();
     this.permissionGuide.dispose();
     this.flushDraft();
@@ -791,6 +797,16 @@ export class DesktopCompanionManager {
   }
 
   private showOrb(): void {
+    // A show that lands while a tear-out is pending cancels the pending destroy
+    // and restarts the orb's tear-in on the same window.
+    if (this.orbHideTimer !== undefined) {
+      clearTimeout(this.orbHideTimer);
+      this.orbHideTimer = undefined;
+      if (this.orb && !this.orb.isDestroyed()) {
+        this.orb.webContents.send(DesktopCompanionIpc.OrbTransition, DesktopCompanionOrbTransition.TearIn);
+      }
+      return;
+    }
     if (!this.orb || this.orb.isDestroyed()) {
       const display = this.resolveOrbDisplay();
       this.activeOrbDisplayId = this.displayIdOf(display);
@@ -819,6 +835,10 @@ export class DesktopCompanionManager {
         }
         const wasVisible = win.isVisible();
         win.showInactive();
+        // The renderer plays its tear-in on mount; announce it for a reused window too.
+        if (wasVisible) {
+          win.webContents.send(DesktopCompanionIpc.OrbTransition, DesktopCompanionOrbTransition.TearIn);
+        }
         if (!wasVisible) this.analytics.report({ action: AnalyticsAction.Action, source: AnalyticsSource.System,
           interactionType: Interaction.Open, surface: DesktopCompanionSurface.Mascot, skin: this.preferences.skin });
       });
@@ -826,15 +846,34 @@ export class DesktopCompanionManager {
     } else if (!this.orb.webContents.isLoadingMainFrame() && !this.orb.isVisible()) {
       if (this.isMainWindowShown()) return;
       this.orb.showInactive();
+      this.orb.webContents.send(DesktopCompanionIpc.OrbTransition, DesktopCompanionOrbTransition.TearIn);
       this.analytics.report({ action: AnalyticsAction.Action, source: AnalyticsSource.System,
         interactionType: Interaction.Open, surface: DesktopCompanionSurface.Mascot, skin: this.preferences.skin });
     }
   }
 
   private hideOrb(): void {
-    if (this.orb && !this.orb.isDestroyed()) this.orb.destroy();
-    this.orb = null;
-    this.activeOrbDisplayId = undefined;
+    const orb = this.orb;
+    if (!orb || orb.isDestroyed()) {
+      this.orb = null;
+      this.activeOrbDisplayId = undefined;
+      return;
+    }
+    if (this.orbHideTimer !== undefined) return;
+    // Tear the orb apart before it leaves the desktop; destroying it at once
+    // would make the hide a hard cut.
+    if (!orb.webContents.isDestroyed() && orb.isVisible()) {
+      orb.webContents.send(DesktopCompanionIpc.OrbTransition, DesktopCompanionOrbTransition.TearOut);
+    }
+    const destroy = () => {
+      this.orbHideTimer = undefined;
+      if (this.orb === orb) {
+        this.orb = null;
+        this.activeOrbDisplayId = undefined;
+      }
+      if (!orb.isDestroyed()) orb.destroy();
+    };
+    this.orbHideTimer = setTimeout(destroy, DESKTOP_COMPANION_ORB_TEAR_MS);
   }
 
   private savePosition(position: CompanionOrbPosition): void {

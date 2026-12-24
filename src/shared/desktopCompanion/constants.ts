@@ -59,7 +59,22 @@ export const DesktopCompanionIpc = {
   RunContextAction: 'desktop-companion:run-context-action',
   /** Dismisses the currently surfaced clipboard item so it is not offered again. */
   DismissContextClipboard: 'desktop-companion:dismiss-context-clipboard',
+  /** The orb asks the renderer to play its tear-in / tear-out transition before hiding. */
+  OrbTransition: 'desktop-companion:orb-transition',
 } as const;
+
+/** Tear transition played when the floating orb appears or disappears. */
+export const DesktopCompanionOrbTransition = {
+  /** Played as the orb window becomes visible. */
+  TearIn: 'tear-in',
+  /** Played right before the orb window is destroyed. */
+  TearOut: 'tear-out',
+} as const;
+export type DesktopCompanionOrbTransition =
+  typeof DesktopCompanionOrbTransition[keyof typeof DesktopCompanionOrbTransition];
+
+/** How long the orb's tear transition runs, in milliseconds. */
+export const DESKTOP_COMPANION_ORB_TEAR_MS = 500;
 
 export const DesktopCompanionMainPage = {
   Kits: 'kits',
@@ -369,6 +384,8 @@ export interface DesktopCompanionBridge extends LanguageToolsBridge, CompanionSc
   onChanged(callback: (state: DesktopCompanionState) => void): () => void;
   onSelection(callback: (selection: DesktopCompanionSelection | null) => void): () => void;
   onQuickAnswer(callback: (event: CompanionQuickAnswerEvent) => void): () => void;
+  /** The orb's tear transition, driven by the main process on show and hide. */
+  onOrbTransition(callback: (transition: DesktopCompanionOrbTransition) => void): () => void;
 }
 
 export const DEFAULT_DESKTOP_COMPANION_PREFERENCES: DesktopCompanionPreferences = {

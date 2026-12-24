@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
+  DESKTOP_COMPANION_ORB_TEAR_MS,
   DesktopCompanionDragPhase,
   DesktopCompanionFileDragPhase,
+  DesktopCompanionOrbTransition,
   DesktopCompanionSize,
   DesktopCompanionStageCommandType,
   DesktopCompanionStageKind,
@@ -59,6 +61,8 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
       ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
       : false,
   );
+  /** Which tear transition the orb is currently playing, if any. */
+  const [orbTransition, setOrbTransition] = useState<DesktopCompanionOrbTransition | null>(null);
 
   const expanded = state.panelVisible || state.result.visible;
   const { session, pending } = useCompanionSession(state.sessionId, state.panelVisible);
@@ -106,6 +110,37 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
     query.addEventListener('change', sync);
     return () => query.removeEventListener('change', sync);
   }, []);
+
+  // The orb window is created on demand: a freshly mounted page plays its
+  // tear-in immediately, and the main process announces later show/hide
+  // transitions for a window it reuses. Removing the attribute for a frame and
+  // putting it back restarts the CSS keyframes even for a repeated transition.
+  useEffect(() => {
+    let clearTimer: ReturnType<typeof setTimeout> | undefined;
+    let restartFrame: number | undefined;
+    const cancelRestart = () => {
+      if (restartFrame !== undefined) cancelAnimationFrame(restartFrame);
+      restartFrame = undefined;
+    };
+    const play = (transition: DesktopCompanionOrbTransition) => {
+      clearTimeout(clearTimer);
+      cancelRestart();
+      setOrbTransition(null);
+      restartFrame = requestAnimationFrame(() => {
+        restartFrame = undefined;
+        setOrbTransition(transition);
+        clearTimer = setTimeout(() => setOrbTransition(null), DESKTOP_COMPANION_ORB_TEAR_MS);
+      });
+    };
+    play(DesktopCompanionOrbTransition.TearIn);
+    const unsubscribe = window.electron.desktopCompanion.onOrbTransition(play);
+    return () => {
+      clearTimeout(clearTimer);
+      cancelRestart();
+      unsubscribe();
+    };
+  }, []);
+
 
   useEffect(() => {
     if (!canDrop) {
@@ -186,6 +221,7 @@ export default function CompanionOrb({ state }: { state: DesktopCompanionState }
     <div
       className="orb-surface"
       data-moving={moving}
+      data-orb-transition={orbTransition ?? undefined}
       onDragEnter={event => {
         if (!canDrop || !hasFiles(event.dataTransfer)) return;
         event.preventDefault();
