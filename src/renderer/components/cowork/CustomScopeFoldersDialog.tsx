@@ -8,14 +8,33 @@ import Modal from '../common/Modal';
 interface CustomScopeFoldersDialogProps {
   isOpen: boolean;
   saving?: boolean;
+  /**
+   * The session's own working directory. It is always writable, so it is seeded
+   * into the list when missing: the user should not have to add the workspace
+   * they are already working in. It stays a normal entry they can remove.
+   */
+  workspaceDirectory?: string;
   onCancel: () => void;
   onConfirm: (roots: string[]) => void;
+}
+
+/**
+ * Seed the session's own working directory into the folder list. The workspace
+ * is always writable under `custom-scope`; the user should not have to add the
+ * folder they are already working in. It stays an ordinary entry they can remove.
+ */
+export function withWorkspaceRoot(loaded: string[], workspaceDirectory?: string): string[] {
+  const workspace = typeof workspaceDirectory === 'string' ? workspaceDirectory.trim() : '';
+  if (!workspace) return loaded;
+  const present = loaded.some((root) => root.toLowerCase() === workspace.toLowerCase());
+  return present ? loaded : [workspace, ...loaded];
 }
 
 /** Picks the folders that the custom permission scope may freely edit. */
 const CustomScopeFoldersDialog: React.FC<CustomScopeFoldersDialogProps> = ({
   isOpen,
   saving = false,
+  workspaceDirectory,
   onCancel,
   onConfirm,
 }) => {
@@ -31,13 +50,13 @@ const CustomScopeFoldersDialog: React.FC<CustomScopeFoldersDialogProps> = ({
     setLoading(true);
     void dshHostService.getCustomScopeRoots().then((loaded) => {
       if (!active) return;
-      setRoots(loaded);
+      setRoots(withWorkspaceRoot(loaded, workspaceDirectory));
       setLoading(false);
     });
     return () => {
       active = false;
     };
-  }, [isOpen]);
+  }, [isOpen, workspaceDirectory]);
 
   const handleAdd = async () => {
     if (picking || saving) return;

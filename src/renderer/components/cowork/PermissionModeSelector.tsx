@@ -30,6 +30,8 @@ import {
 
 interface PermissionModeSelectorProps {
   sessionId?: string | null;
+  /** The session working directory; seeded into the custom-scope folder list. */
+  workspaceDirectory?: string;
   compact?: boolean;
   disabled?: boolean;
 }
@@ -43,6 +45,7 @@ const PRESET_ICONS: Record<DshPermissionPreset, React.ComponentType<{ className?
 
 const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
   sessionId,
+  workspaceDirectory,
   compact = false,
   disabled = false,
 }) => {
@@ -275,6 +278,7 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
       <CustomScopeFoldersDialog
         isOpen={customScopeOpen}
         saving={savingCustomScope}
+        workspaceDirectory={workspaceDirectory}
         onCancel={() => setCustomScopeOpen(false)}
         onConfirm={(roots) => { void handleConfirmCustomScope(roots); }}
       />

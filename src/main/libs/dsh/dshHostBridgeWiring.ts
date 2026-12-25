@@ -91,10 +91,15 @@ export interface HostToolProvider {
 const SHELL_TOOL_NAMES = new Set(['bash', 'pwsh', 'shell', 'exec', 'terminal_exec']);
 
 /**
- * Tool names whose target path argument is a plain file path the custom-scope
- * approval check can compare against the granted folders.
+ * Tool names whose target paths the custom-scope approval check can compare
+ * against the granted folders: the plain-path file tools plus the two
+ * multi-file editors (`apply_patch` carries paths inside its patch text,
+ * `str_replace_editor` takes one `path` argument).
  */
-const FS_SCOPE_TOOL_NAMES = new Set(['write', 'edit']);
+const FS_SCOPE_TOOL_NAMES = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor']);
+
+/** `str_replace_editor` commands that only read: they need no write scope. */
+const FS_SCOPE_READ_ONLY_COMMANDS = new Set(['view']);
 
 /** Extract the target path from a file tool's raw args, when present. */
 export function extractFsTargetPathFromArgs(args: unknown): string {
@@ -105,6 +110,50 @@ export function extractFsTargetPathFromArgs(args: unknown): string {
     if (typeof value === 'string' && value.trim().length > 0) return value.trim();
   }
   return '';
+}
+
+/**
+ * Paths named by an `apply_patch` payload. Patch paths are relative to the
+ * session working directory; every add/update/delete/move destination counts,
+ * so a patch touching anything outside the granted folders stays escalated.
+ */
+export function extractPatchTargetPaths(patch: unknown): string[] {
+  if (typeof patch !== 'string' || patch.length === 0) return [];
+  const paths: string[] = [];
+  for (const line of patch.split(/\r?\n/)) {
+    const marker = /^\*\*\*\s+(?:Add File|Update File|Delete File|Move to):\s*(.+?)\s*$/u.exec(line);
+    if (marker && marker[1].length > 0) paths.push(marker[1]);
+  }
+  return paths;
+}
+
+/** Every path a scoped file tool call would touch, resolved against `workdir` when relative. */
+export function extractFsScopeTargetPaths(
+  toolName: string,
+  args: unknown,
+  workdir?: string,
+): string[] {
+  const name = toolName.trim().toLowerCase();
+  const resolveAgainstWorkdir = (value: string): string => {
+    if (!value) return '';
+    if (isAbsolute(value)) return value;
+    return workdir ? resolve(workdir, value) : '';
+  };
+  if (name === 'apply_patch') {
+    const record = args && typeof args === 'object' ? args as Record<string, unknown> : {};
+    return extractPatchTargetPaths(record.input)
+      .map(resolveAgainstWorkdir)
+      .filter(path => path.length > 0);
+  }
+  if (name === 'str_replace_editor') {
+    const record = args && typeof args === 'object' ? args as Record<string, unknown> : {};
+    const command = typeof record.command === 'string' ? record.command.trim().toLowerCase() : '';
+    if (FS_SCOPE_READ_ONLY_COMMANDS.has(command)) return [];
+    const path = resolveAgainstWorkdir(extractFsTargetPathFromArgs(args));
+    return path.length > 0 ? [path] : [];
+  }
+  const path = resolveAgainstWorkdir(extractFsTargetPathFromArgs(args));
+  return path.length > 0 ? [path] : [];
 }
 
 /** Whether `target` is the same as, or nested under, `root` (case-insensitive on Windows). */
@@ -243,13 +292,14 @@ export function evaluateDshToolApproval(
 
   // LobsterAI custom scope: file mutations targeting one of the user's granted
   // folders are allowed without a prompt; anything outside keeps the normal
-  // escalation path below.
+  // escalation path below. A multi-file patch is only waved through when every
+  // path it names falls inside a granted folder.
   if (
     request.permissionPreset === DshPermissionPreset.CustomScope
     && FS_SCOPE_TOOL_NAMES.has(toolName.toLowerCase())
   ) {
-    const targetPath = extractFsTargetPathFromArgs(request.args);
-    if (isCustomScopePathAllowed(targetPath, request.customScopeRoots)) {
+    const targets = extractFsScopeTargetPaths(toolName, request.args, request.effectiveWorkdir);
+    if (targets.length > 0 && targets.every(target => isCustomScopePathAllowed(target, request.customScopeRoots))) {
       return { kind: 'allow' };
     }
   }

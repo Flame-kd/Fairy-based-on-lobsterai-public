@@ -263,6 +263,8 @@ export interface DshBridgeApprovalEvaluateRequest {
   agentId: string;
   coworkSessionId?: string;
   executionMode?: string;
+  /** The session working directory the host resolved for this call. */
+  effectiveWorkdir?: string;
   permissionPreset?: DshPermissionPreset;
   /** Extra writable folders granted to `custom-scope` sessions. */
   customScopeRoots?: string[];
@@ -1696,6 +1698,12 @@ export class DshHostManager extends EventEmitter {
           agentId: typeof body.agentId === 'string' && body.agentId ? body.agentId : 'main',
           coworkSessionId: typeof body.coworkSessionId === 'string' ? body.coworkSessionId : undefined,
           executionMode: typeof body.executionMode === 'string' ? body.executionMode : undefined,
+          // The host resolves the session's working directory for file tools and
+          // shell workdir proofs; custom-scope path checks need it to resolve the
+          // relative paths an `apply_patch` payload carries.
+          effectiveWorkdir: typeof body.effectiveWorkdir === 'string' && body.effectiveWorkdir.trim().length > 0
+            ? body.effectiveWorkdir.trim()
+            : undefined,
           permissionPreset,
           customScopeRoots: permissionPreset === DshPermissionPreset.CustomScope
             ? this.lastCustomScopeRoots

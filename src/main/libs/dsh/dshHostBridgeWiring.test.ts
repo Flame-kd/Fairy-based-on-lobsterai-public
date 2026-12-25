@@ -71,6 +71,77 @@ test('custom scope leaves shell commands on the ordinary approval path', () => {
   expect(evaluateDshToolApproval(req).kind).not.toBe('allow');
 });
 
+test('custom scope waves through multi-file edits inside the granted folders only', () => {
+  const roots = ['E:\\projects\\alpha'];
+  const patchInside = [
+    '*** Begin Patch',
+    '*** Update File: docs\\a.md',
+    '@@',
+    '-old',
+    '+new',
+    '*** Add File: notes\\b.md',
+    '+hello',
+    '*** End Patch',
+  ].join('\n');
+
+  // Patch paths are relative to the session working directory, which here is
+  // the granted folder itself.
+  expect(evaluateDshToolApproval({
+    toolName: 'apply_patch',
+    args: { input: patchInside },
+    agentId: 'main',
+    effectiveWorkdir: 'E:\\projects\\alpha',
+    permissionPreset: DshPermissionPreset.CustomScope,
+    customScopeRoots: roots,
+  })).toEqual({ kind: 'allow' });
+
+  // One path outside the granted folders keeps the whole patch escalated.
+  const patchOutside = [
+    '*** Begin Patch',
+    '*** Update File: docs\\a.md',
+    '@@',
+    '-old',
+    '+new',
+    '*** Delete File: ..\\beta\\c.md',
+    '*** End Patch',
+  ].join('\n');
+  expect(evaluateDshToolApproval({
+    toolName: 'apply_patch',
+    args: { input: patchOutside },
+    agentId: 'main',
+    effectiveWorkdir: 'E:\\projects\\alpha',
+    permissionPreset: DshPermissionPreset.CustomScope,
+    customScopeRoots: roots,
+  }).kind).not.toBe('allow');
+
+  // Without a working directory a relative patch path cannot be resolved, so it
+  // stays on the ordinary approval path rather than being guessed at.
+  expect(evaluateDshToolApproval({
+    toolName: 'apply_patch',
+    args: { input: patchInside },
+    agentId: 'main',
+    permissionPreset: DshPermissionPreset.CustomScope,
+    customScopeRoots: roots,
+  }).kind).not.toBe('allow');
+
+  // str_replace_editor writes inside the folders are allowed; reads never
+  // needed a write scope.
+  expect(evaluateDshToolApproval({
+    toolName: 'str_replace_editor',
+    args: { command: 'str_replace', path: 'E:\\projects\\alpha\\docs\\a.md' },
+    agentId: 'main',
+    permissionPreset: DshPermissionPreset.CustomScope,
+    customScopeRoots: roots,
+  })).toEqual({ kind: 'allow' });
+  expect(evaluateDshToolApproval({
+    toolName: 'str_replace_editor',
+    args: { command: 'str_replace', path: 'E:\\projects\\beta\\b.md' },
+    agentId: 'main',
+    permissionPreset: DshPermissionPreset.CustomScope,
+    customScopeRoots: roots,
+  }).kind).not.toBe('allow');
+});
+
 test('skill installation respects the desktop permission preset, allow-session rules, and read-only inspect', () => {
   const req = { toolName: DSH_SKILL_INSTALL_TOOL, args: { action: DshSkillInstallAction.Install }, agentId: 'main' };
   const allowSkillRule = {

@@ -4222,6 +4222,7 @@ const CoworkPromptInput = React.forwardRef<CoworkPromptInputRef, CoworkPromptInp
                   {voiceRecordingUiState.showLargeInputControls && (
                     <PermissionModeSelector
                       sessionId={sessionId}
+              workspaceDirectory={workingDirectory}
                       compact={narrow || isLargeToolbarCompact}
                       disabled={(permissionDisabled ?? (disabled && !remoteManaged)) || voiceInputLocksEditing}
                     />
@@ -4334,6 +4335,7 @@ const CoworkPromptInput = React.forwardRef<CoworkPromptInputRef, CoworkPromptInp
                   {voiceRecordingUiState.showLargeInputControls && (
                     <PermissionModeSelector
                       sessionId={sessionId}
+              workspaceDirectory={workingDirectory}
                       compact={isCompact || isLargeToolbarCompact}
                       disabled={(permissionDisabled ?? (disabled && !remoteManaged)) || voiceInputLocksEditing}
                     />
