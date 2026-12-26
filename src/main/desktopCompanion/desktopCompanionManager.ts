@@ -229,6 +229,8 @@ export class DesktopCompanionManager {
   private orb: BrowserWindow | null = null;
   /** Pending destroy of the orb after its tear-out transition. */
   private orbHideTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Set while a shortcut asks for the orb to stay on screen despite the main window. */
+  private orbRevealedByUser = false;
   private panel: BrowserWindow | null = null;
   private panelVisible = false;
   private panelShowRevision: number | null = null;
@@ -491,6 +493,9 @@ export class DesktopCompanionManager {
     const previousOrbSize = this.orbSize();
     const previous = this.preferences;
     this.preferences = next;
+    // Disabling the companion drops the shortcut's reveal: the orb only yields
+    // to the main window again once the companion is on.
+    if (!next.enabled) this.orbRevealedByUser = false;
     this.resizeOrb(previousOrbSize);
     if (!next.enabled) this.languageTools.reset();
     this.options.store.set(DesktopCompanionStoreKey.Preferences, next);
@@ -518,6 +523,34 @@ export class DesktopCompanionManager {
     }
     this.results.open();
     if (!this.results.state.visible) this.showPanel(AnalyticsSource.Orb);
+  }
+
+  /**
+   * The global shortcut shows or hides the floating orb itself, playing its
+   * tear-in / tear-out transition. The orb normally hides while the Fairy main
+   * window is on screen, so a shortcut reveal outranks that rule until the orb
+   * is hidden again (by the shortcut, by disabling the companion, or by
+   * snoozing it).
+   */
+  toggleOrbFromShortcut(): void {
+    if (this.disposing || this.capturing) return;
+    if (!this.isPresent() || this.snooze) return;
+    if (this.isOrbOnScreen()) {
+      this.orbRevealedByUser = false;
+      this.hideOrb();
+      return;
+    }
+    this.orbRevealedByUser = true;
+    this.applyActivity();
+  }
+
+  /** Whether the floating orb window is currently on a desktop. */
+  private isOrbOnScreen(): boolean {
+    const orb = this.orb;
+    if (!orb || orb.isDestroyed()) return false;
+    // A tear-out is already on its way out: treat it as hidden.
+    if (this.orbHideTimer !== undefined) return false;
+    return orb.isVisible();
   }
 
   togglePanel(source: AnalyticsSource = AnalyticsSource.Tray): void {
@@ -555,6 +588,7 @@ export class DesktopCompanionManager {
     this.results.resetForAccountChange();
     this.panel?.destroy();
     this.panel = null;
+    this.orbRevealedByUser = false;
     this.hideOrb();
     this.stage.resetForAccountChange();
     // Only an explicitly requested guest sign-in may keep its unanswered selection card.
@@ -606,6 +640,8 @@ export class DesktopCompanionManager {
     this.analytics.report({ action: AnalyticsAction.Action, source: AnalyticsSource.ContextMenu,
       interactionType: Interaction.Pause, snoozeMode: mode });
     this.stage.clear();
+    // Snoozing hides the companion: a shortcut reveal does not survive it.
+    this.orbRevealedByUser = false;
     this.scheduleSnoozeWake();
     this.applyActivity();
     this.publish();
@@ -685,6 +721,14 @@ export class DesktopCompanionManager {
   }
 
   /**
+   * Whether the main window currently suppresses the floating orb. A shortcut
+   * that revealed the orb outranks that rule until the orb is hidden again.
+   */
+  private orbYieldsToMainWindow(): boolean {
+    return !this.orbRevealedByUser && this.isMainWindowShown();
+  }
+
+  /**
    * Reconcile orb visibility after a main-window lifecycle change (show,
    * hide, minimize, restore, close). The orb hides while the main window is
    * presented and returns once it is not.
@@ -700,7 +744,9 @@ export class DesktopCompanionManager {
     const present = this.isPresent();
     // The orb yields to the main Fairy window: it stays hidden while that
     // window is on a desktop and only remains when it is hidden/minimized/closed.
-    if (present && !this.isMainWindowShown()) this.showOrb();
+    // A shortcut that revealed it wins over that rule until the orb is hidden
+    // again.
+    if (present && !this.orbYieldsToMainWindow()) this.showOrb();
     else this.hideOrb();
     this.selection.sync();
     if (present || this.selection.capability === CompanionCapability.Ready) this.foreground.start();
@@ -825,7 +871,7 @@ export class DesktopCompanionManager {
         }
       });
       onCompanionWindowReadyToShow(win, () => {
-        if (this.disposing || win.isDestroyed() || !this.isPresent() || this.isMainWindowShown()) return;
+        if (this.disposing || win.isDestroyed() || !this.isPresent() || this.orbYieldsToMainWindow()) return;
         if (process.platform === 'win32') {
           const target = this.orbBounds();
           const actual = win.getBounds();
@@ -844,7 +890,7 @@ export class DesktopCompanionManager {
       });
       this.orb = win;
     } else if (!this.orb.webContents.isLoadingMainFrame() && !this.orb.isVisible()) {
-      if (this.isMainWindowShown()) return;
+      if (this.orbYieldsToMainWindow()) return;
       this.orb.showInactive();
       this.orb.webContents.send(DesktopCompanionIpc.OrbTransition, DesktopCompanionOrbTransition.TearIn);
       this.analytics.report({ action: AnalyticsAction.Action, source: AnalyticsSource.System,
@@ -1370,7 +1416,7 @@ export class DesktopCompanionManager {
     if (shortcut === this.registeredShortcut) return true;
     if (shortcut && !/(?:^|\+)(?:CommandOrControl|Command|Cmd|Control|Ctrl|Alt|Option)\+/i.test(shortcut)) return false;
     try {
-      if (shortcut && !globalShortcut.register(shortcut, () => this.togglePanel(AnalyticsSource.Shortcut))) return false;
+      if (shortcut && !globalShortcut.register(shortcut, () => this.toggleOrbFromShortcut())) return false;
     } catch {
       return false;
     }

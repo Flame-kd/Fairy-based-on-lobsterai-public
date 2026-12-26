@@ -391,7 +391,7 @@ export interface DesktopCompanionBridge extends LanguageToolsBridge, CompanionSc
 export const DEFAULT_DESKTOP_COMPANION_PREFERENCES: DesktopCompanionPreferences = {
   enabled: true,
   // Electron's Alt accelerator maps to Option on macOS and Alt on Windows.
-  shortcut: 'Alt+Space',
+  shortcut: 'Control+Alt+F',
   skin: DEFAULT_COMPANION_SKIN,
   selectionToolbar: true,
   contextHints: true,

@@ -778,17 +778,16 @@ describe('orb edge snapping', () => {
     test.each(externalDisplays)('opens the shortcut composer to the left after dragging onto a display at $x, $y', external => {
       connectDisplay(external);
       create();
-      const shortcut = vi.mocked(globalShortcut.register).mock.calls[0][1];
-      // Start on the laptop, then reuse the same composer on the external display.
-      shortcut();
+          // Start on the laptop, then reuse the same composer on the external display.
+      manager.togglePanel(AnalyticsSource.Shortcut);
       const panel = mocks.windows.at(-1);
       readyPanel(panel);
-      shortcut();
+      manager.togglePanel(AnalyticsSource.Shortcut);
       drag(DesktopCompanionDragPhase.Start, 230);
       const cursor = { x: external.x + 530, y: external.y + 430 };
       drag(DesktopCompanionDragPhase.Move, cursor.x, cursor.y);
       drag(DesktopCompanionDragPhase.End, cursor.x, cursor.y);
-      shortcut();
+      manager.togglePanel(AnalyticsSource.Shortcut);
       expect(mocks.windows.at(-1)).toBe(panel);
       expect(readyPanel(panel)).toBe(true);
       expect(panel.visible).toBe(true);
@@ -798,8 +797,8 @@ describe('orb edge snapping', () => {
       expect(panel.bounds.x).toBeGreaterThanOrEqual(external.x);
       expect(panel.bounds.y).toBeGreaterThanOrEqual(external.y);
       expect(panel.bounds.y + panel.bounds.height).toBeLessThanOrEqual(external.y + external.height);
-      shortcut();
-      shortcut();
+      manager.togglePanel(AnalyticsSource.Shortcut);
+      manager.togglePanel(AnalyticsSource.Shortcut);
       expect(readyPanel(panel)).toBe(true);
       expect(manager.getState().panelPlacement).toBe(DesktopCompanionPanelPlacement.Left);
     });
@@ -882,13 +881,12 @@ describe('desktop companion lifecycle', () => {
 
   test('attributes panel openings to shortcut and orb without duplicate opens on readiness or resize', () => {
     create();
-    const shortcut = vi.mocked(globalShortcut.register).mock.calls[0][1];
-    shortcut();
+    manager.togglePanel(AnalyticsSource.Shortcut);
     const panel = mocks.windows[1];
     expect(readyPanel(panel)).toBe(true);
     expect(readyPanel(panel)).toBe(true);
     ipcMain.emit(DesktopCompanionIpc.ResizeSurface, { sender: panel.webContents, senderFrame: panel.webContents.mainFrame }, { width: 380, height: 300 });
-    shortcut();
+    manager.togglePanel(AnalyticsSource.Shortcut);
     invoke(DesktopCompanionIpc.ToggleOrb);
     expect(readyPanel(panel)).toBe(true);
     const opens = reportAnalytics.mock.calls.map(([event]) => event).filter(event => event.interactionType === Interaction.Open);
@@ -1159,16 +1157,48 @@ describe('desktop companion lifecycle', () => {
     expect(globalShortcut.register).not.toHaveBeenCalled();
   });
 
-  test('the default global shortcut opens and closes the panel while the orb is off', () => {
+  test('the default global shortcut shows and hides the floating orb', async () => {
+    values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
     create();
-    expect(manager.getState().preferences.enabled).toBe(false);
     expect(globalShortcut.register).toHaveBeenCalledWith(DEFAULT_DESKTOP_COMPANION_PREFERENCES.shortcut, expect.any(Function));
     const toggle = vi.mocked(globalShortcut.register).mock.calls[0][1];
+    const first = orb();
+    first.emit('ready-to-show');
+    expect(first.isVisible()).toBe(true);
     toggle();
-    expect(manager.getState().panelVisible).toBe(true);
+    await flushOrbTearOut();
+    expect(first.destroyed).toBe(true);
     toggle();
-    expect(manager.getState().panelVisible).toBe(false);
-    expect(manager.getState().preferences.enabled).toBe(false);
+    const again = mocks.windows.at(-1)!;
+    again.emit('ready-to-show');
+    expect(again.isVisible()).toBe(true);
+  });
+
+  test('the shortcut reveals the orb while the main window is shown and hides it again', async () => {
+    values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
+    create();
+    const toggle = vi.mocked(globalShortcut.register).mock.calls[0][1];
+    const firstOrb = orb();
+    firstOrb.emit('ready-to-show');
+    main.show();
+    manager.refreshMainWindowVisibility();
+    await flushOrbTearOut();
+    expect(firstOrb.destroyed).toBe(true);
+
+    // The main window is on screen, so the orb is not: the shortcut brings it back.
+    toggle();
+    const revealed = mocks.windows.at(-1)!;
+    revealed.emit('ready-to-show');
+    expect(revealed.isVisible()).toBe(true);
+
+    // The same shortcut tears it out again.
+    toggle();
+    expect(revealed.webContents.send).toHaveBeenCalledWith(
+      DesktopCompanionIpc.OrbTransition,
+      DesktopCompanionOrbTransition.TearOut,
+    );
+    await flushOrbTearOut();
+    expect(revealed.destroyed).toBe(true);
   });
 
   test('a stored custom shortcut is registered instead of the default', () => {
@@ -1539,10 +1569,11 @@ describe('desktop companion lifecycle', () => {
 
   test('an occupied shortcut keeps the working shortcut and can still disable the companion', () => {
     create();
-    manager.setPreferences({ enabled: true, shortcut: 'Alt+Space' });
+    const working = DEFAULT_DESKTOP_COMPANION_PREFERENCES.shortcut;
+    manager.setPreferences({ enabled: true, shortcut: working });
     vi.mocked(globalShortcut.register).mockReturnValue(false);
     expect(manager.setPreferences({ shortcut: 'Control+J' }).success).toBe(false);
-    expect(manager.getState().preferences.shortcut).toBe('Alt+Space');
+    expect(manager.getState().preferences.shortcut).toBe(working);
     expect(globalShortcut.unregister).not.toHaveBeenCalled();
     expect(manager.setPreferences({ enabled: false }).success).toBe(true);
   });
