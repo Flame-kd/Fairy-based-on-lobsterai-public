@@ -287,6 +287,11 @@ export interface DshRuntimeAdapterDeps {
     preset: DshPermissionPreset,
     coworkSessionId?: string,
   ) => Promise<void> | void;
+  /**
+   * Hands the settings the home composer staged to a brand-new session, once:
+   * returns the staged scope when one applied, else null.
+   */
+  consumePendingSessionScope?: (coworkSessionId: string) => { preset?: DshPermissionPreset } | null;
   readBrowserAnnotationAsset?: DshReadBrowserAnnotationAsset;
   attachmentStageService?: CoworkAttachmentStageService;
 }
@@ -1027,6 +1032,7 @@ export class DshRuntimeAdapter extends EventEmitter implements CoworkRuntime {
   private readonly waitForMcpConnections?: DshRuntimeAdapterDeps['waitForMcpConnections'];
   private readonly resolveDefaultPermissionPreset?: DshRuntimeAdapterDeps['resolveDefaultPermissionPreset'];
   private readonly onPermissionPresetChanged?: DshRuntimeAdapterDeps['onPermissionPresetChanged'];
+  private readonly consumePendingSessionScope?: DshRuntimeAdapterDeps['consumePendingSessionScope'];
   private readonly readBrowserAnnotationAsset?: DshReadBrowserAnnotationAsset;
   private readonly attachmentStageService?: CoworkAttachmentStageService;
   private readonly messageEditing?: DshMessageEditCoordinator;
@@ -1127,6 +1133,7 @@ export class DshRuntimeAdapter extends EventEmitter implements CoworkRuntime {
     this.waitForMcpConnections = deps.waitForMcpConnections;
     this.resolveDefaultPermissionPreset = deps.resolveDefaultPermissionPreset;
     this.onPermissionPresetChanged = deps.onPermissionPresetChanged;
+    this.consumePendingSessionScope = deps.consumePendingSessionScope;
     this.readBrowserAnnotationAsset = deps.readBrowserAnnotationAsset;
     this.attachmentStageService = deps.attachmentStageService;
     this.streamUpdateThrottler = new DshStreamUpdateThrottler({
@@ -1255,6 +1262,14 @@ export class DshRuntimeAdapter extends EventEmitter implements CoworkRuntime {
     prompt: string,
     options: CoworkStartOptions = {},
   ): Promise<void> {
+    // A brand-new session inherits whatever the home composer staged for it
+    // (once). The custom-scope folders/switches are applied in main; here we
+    // only need the staged permission preset, if any.
+    const staged = this.consumePendingSessionScope?.(sessionId);
+    if (staged?.preset) {
+      this.sessionPermissionPresets.set(sessionId, staged.preset);
+      this.store.updateSession(sessionId, { permissionPreset: staged.preset });
+    }
     await withLocalGoalCommand(sessionId, prompt, () => this.runTurn(sessionId, prompt, {
       isContinue: false,
       imSessionTitle: options.imSessionTitle,

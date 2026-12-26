@@ -7,8 +7,11 @@ import {
   normalizeDshCustomScopeCapabilities,
   normalizeDshCustomScopeRoots,
   normalizeDshCustomScopeSessionCapabilities,
+  normalizeDshCustomScopeSessionRoots,
+  normalizeDshPendingSessionScope,
   parseDshPermissionPreset,
   resolveDshCustomScopeCapabilities,
+  resolveDshCustomScopeRoots,
 } from './hostConstants';
 
 describe('custom permission scope', () => {
@@ -78,5 +81,48 @@ describe('custom scope capability switches', () => {
       .toEqual({ terminal: 'all', schedules: true, logs: false });
     expect(resolveDshCustomScopeCapabilities(global, sessions, 'session-b')).toEqual(global);
     expect(resolveDshCustomScopeCapabilities(global, sessions, undefined)).toEqual(global);
+  });
+
+  test('normalizes per-session folder overrides', () => {
+    const sessions = normalizeDshCustomScopeSessionRoots({
+      'session-a': ['E:\\projects\\alpha', 'E:\\projects\\alpha', 'relative/path'],
+      '': ['E:\\projects\\beta'],
+      'session-b': 'not-a-list',
+    });
+    expect(sessions).toEqual({
+      'session-a': ['E:\\projects\\alpha'],
+      'session-b': [],
+    });
+    expect(normalizeDshCustomScopeSessionRoots(null)).toEqual({});
+  });
+
+  test('a session uses its own folder list and otherwise falls back to the global one', () => {
+    const global = ['E:\\projects\\alpha'];
+    const sessions = { 'session-a': ['D:\\notes'] };
+    expect(resolveDshCustomScopeRoots(global, sessions, 'session-a')).toEqual(['D:\\notes']);
+    expect(resolveDshCustomScopeRoots(global, sessions, 'session-b')).toEqual(global);
+    expect(resolveDshCustomScopeRoots(global, sessions, undefined)).toEqual(global);
+  });
+});
+
+describe('pending next-session scope', () => {
+  test('keeps the staged preset, folders and switches', () => {
+    expect(normalizeDshPendingSessionScope({
+      preset: DshPermissionPreset.CustomScope,
+      roots: ['E:\\projects\\alpha'],
+      capabilities: { terminal: 'safe', schedules: true, logs: false },
+    })).toEqual({
+      preset: DshPermissionPreset.CustomScope,
+      roots: ['E:\\projects\\alpha'],
+      capabilities: { terminal: 'safe', schedules: true, logs: false },
+    });
+  });
+
+  test('returns null when nothing was staged', () => {
+    expect(normalizeDshPendingSessionScope(undefined)).toBeNull();
+    expect(normalizeDshPendingSessionScope(null)).toBeNull();
+    expect(normalizeDshPendingSessionScope({})).toBeNull();
+    expect(normalizeDshPendingSessionScope({ preset: 'nope' })).toBeNull();
+    expect(normalizeDshPendingSessionScope([])).toBeNull();
   });
 });

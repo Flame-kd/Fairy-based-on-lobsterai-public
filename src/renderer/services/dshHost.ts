@@ -15,6 +15,7 @@ import {
   DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES,
   DEFAULT_DSH_PERMISSION_PRESET,
   type DshCustomScopeCapabilities,
+  type DshPendingSessionScope,
   type DshPermissionPreset,
   type DshPluginApplicationStatus,
   type DshPluginAvailability,
@@ -26,6 +27,7 @@ import {
   type DshPluginUpdateStep,
   normalizeDshCustomScopeCapabilities,
   normalizeDshCustomScopeSessionCapabilities,
+  normalizeDshPendingSessionScope,
 } from '../../shared/dshEngine/hostConstants';
 import type { Model } from '../store/slices/modelSlice';
 
@@ -829,9 +831,9 @@ export const dshHostService = {
     return res;
   },
 
-  async getCustomScopeRoots(): Promise<string[]> {
+  async getCustomScopeRoots(sessionId?: string): Promise<string[]> {
     try {
-      const res = await window.electron.dshHost.getCustomScopeRoots();
+      const res = await window.electron.dshHost.getCustomScopeRoots(sessionId);
       return res?.ok && Array.isArray(res.roots) ? res.roots : [];
     } catch {
       return [];
@@ -840,9 +842,10 @@ export const dshHostService = {
 
   async setCustomScopeRoots(
     roots: string[],
+    sessionId?: string,
   ): Promise<{ ok: boolean; roots: string[]; error?: string }> {
     try {
-      const res = await window.electron.dshHost.setCustomScopeRoots(roots);
+      const res = await window.electron.dshHost.setCustomScopeRoots(roots, sessionId);
       return {
         ok: res?.ok === true,
         roots: res?.ok && Array.isArray(res.roots) ? res.roots : roots,
@@ -854,6 +857,32 @@ export const dshHostService = {
         roots,
         error: error instanceof Error ? error.message : String(error),
       };
+    }
+  },
+
+  async clearCustomScopeSessionRoots(sessionId: string): Promise<void> {
+    try {
+      await window.electron.dshHost.clearCustomScopeSessionRoots(sessionId);
+    } catch {
+      // nothing to do
+    }
+  },
+
+  async getPendingSessionScope(): Promise<DshPendingSessionScope | null> {
+    try {
+      const res = await window.electron.dshHost.getPendingSessionScope();
+      return res?.ok ? normalizeDshPendingSessionScope(res.scope) : null;
+    } catch {
+      return null;
+    }
+  },
+
+  async setPendingSessionScope(scope: DshPendingSessionScope | null): Promise<boolean> {
+    try {
+      const res = await window.electron.dshHost.setPendingSessionScope(scope);
+      return res?.ok === true;
+    } catch {
+      return false;
     }
   },
 

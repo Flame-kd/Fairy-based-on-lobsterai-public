@@ -34,18 +34,23 @@ import {
   DSH_CUSTOM_SCOPE_CAPABILITIES_KV_KEY,
   DSH_CUSTOM_SCOPE_ROOTS_KV_KEY,
   DSH_CUSTOM_SCOPE_SESSION_CAPABILITIES_KV_KEY,
+  DSH_CUSTOM_SCOPE_SESSION_ROOTS_KV_KEY,
   DSH_ECOSYSTEM_PARTITION,
+  DSH_PENDING_SESSION_SCOPE_KV_KEY,
   DSH_PERMISSION_PRESET_KV_KEY,
   DSH_PROFILE_DIR_NAME,
   DSH_SESSION_ID_PREFIX,
   type DshCustomScopeCapabilities,
   DshHostPhase,
   DshOpsAction,
+  type DshPendingSessionScope,
   type DshPermissionPreset,
   type DshProgressiveCapability,
   normalizeDshCustomScopeCapabilities,
   normalizeDshCustomScopeRoots,
   normalizeDshCustomScopeSessionCapabilities,
+  normalizeDshCustomScopeSessionRoots,
+  normalizeDshPendingSessionScope,
   parseDshPermissionPreset,
   WORKSPACES_DIR_NAME,
 } from '../../../shared/dshEngine/hostConstants';
@@ -588,6 +593,8 @@ export class DshBootstrap {
   private customScopeRoots: string[];
   private customScopeCapabilities: DshCustomScopeCapabilities;
   private customScopeSessionCapabilities: Record<string, DshCustomScopeCapabilities>;
+  private customScopeSessionRoots: Record<string, string[]>;
+  private pendingSessionScope: DshPendingSessionScope | null;
   private readonly bridgeWiring: {
     syncDynamicHostTools: () => Promise<Record<string, unknown>>;
     dispose: () => void;
@@ -651,6 +658,22 @@ export class DshBootstrap {
       }
     } catch {
       this.customScopeSessionCapabilities = {};
+    }
+    this.customScopeSessionRoots = {};
+    try {
+      const rawSessionRoots = this.kvStorage.get(DSH_CUSTOM_SCOPE_SESSION_ROOTS_KV_KEY);
+      if (rawSessionRoots) {
+        this.customScopeSessionRoots = normalizeDshCustomScopeSessionRoots(JSON.parse(rawSessionRoots));
+      }
+    } catch {
+      this.customScopeSessionRoots = {};
+    }
+    this.pendingSessionScope = null;
+    try {
+      const rawPending = this.kvStorage.get(DSH_PENDING_SESSION_SCOPE_KV_KEY);
+      if (rawPending) this.pendingSessionScope = normalizeDshPendingSessionScope(JSON.parse(rawPending));
+    } catch {
+      this.pendingSessionScope = null;
     }
     this.cleanShutdownMarkerPath = path.join(
       options.userDataDir,
@@ -793,6 +816,11 @@ export class DshBootstrap {
           this.defaultPermissionPreset = preset;
           this.kvStorage.set(DSH_PERMISSION_PRESET_KV_KEY, preset);
         }
+      },
+      consumePendingSessionScope: (coworkSessionId) => {
+        const staged = this.consumePendingSessionScope(coworkSessionId);
+        if (!staged) return null;
+        return staged.preset ? { preset: staged.preset } : null;
       },
       readBrowserAnnotationAsset: (identity) => {
         try {
@@ -961,6 +989,7 @@ export class DshBootstrap {
 
     // Seed initial persisted permission preset, custom-scope roots & memory policy into DshHostManager so they replay on boot.
     void this.hostManager.setCustomScopeRoots(this.customScopeRoots).catch((): void => undefined);
+    this.hostManager.setSessionCustomScopeRoots(this.customScopeSessionRoots);
     this.hostManager.setCustomScopeCapabilities(this.customScopeCapabilities, this.customScopeSessionCapabilities);
     void this.hostManager.setPermissionPreset(this.defaultPermissionPreset).catch((): void => undefined);
     if (options.getMemoryEnabled) {
@@ -977,6 +1006,7 @@ export class DshBootstrap {
         // the user's custom-scope folders (and default preset) whenever a host
         // becomes ready so grants survive a restart.
         void this.hostManager.setCustomScopeRoots(this.customScopeRoots).catch((): void => undefined);
+        this.hostManager.setSessionCustomScopeRoots(this.customScopeSessionRoots);
         this.hostManager.setCustomScopeCapabilities(this.customScopeCapabilities, this.customScopeSessionCapabilities);
       }
       if (hostStatus.phase === DshHostPhase.Ready && this.lastImInstances) {
@@ -1142,9 +1172,9 @@ export class DshBootstrap {
     return [...this.customScopeRoots];
   }
 
-  /** Replaces the extra writable folders granted to `custom-scope`; only existing physical directories are kept. */
-  async setCustomScopeRoots(roots: unknown): Promise<string[]> {
-    const normalized = normalizeDshCustomScopeRoots(roots).filter((root) => {
+  /** Normalized folder grants that still exist as real (non-symlink) directories. */
+  private filterExistingRoots(roots: unknown): string[] {
+    return normalizeDshCustomScopeRoots(roots).filter((root) => {
       try {
         const stats = fs.lstatSync(root);
         return stats.isDirectory() && !stats.isSymbolicLink();
@@ -1152,12 +1182,11 @@ export class DshBootstrap {
         return false;
       }
     });
-    this.customScopeRoots = normalized;
-    this.kvStorage.set(DSH_CUSTOM_SCOPE_ROOTS_KV_KEY, JSON.stringify(normalized));
-    await this.hostManager.setCustomScopeRoots(normalized).catch((error) => {
-      console.warn('[DshBootstrap] Failed to publish custom scope roots to DSH host:', error);
-    });
-    return [...normalized];
+  }
+
+  /** Replaces the extra writable folders granted to `custom-scope`; only existing physical directories are kept. */
+  async setCustomScopeRoots(roots: unknown): Promise<string[]> {
+    return this.setCustomScopeRootsFor(roots);
   }
 
   /** The global custom-scope capability switches (terminal / schedules / logs). */
@@ -1216,6 +1245,102 @@ export class DshBootstrap {
       this.hostManager.setCustomScopeCapabilities(this.customScopeCapabilities, this.customScopeSessionCapabilities);
     }
     return this.getCustomScopeCapabilities();
+  }
+
+  /**
+   * The folder list for a session: its own override when it has one, else the
+   * global default. Passing `sessionId` stores the override for that session
+   * instead of the global list.
+   */
+  getCustomScopeRootsFor(sessionId?: string): string[] {
+    const trimmed = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (trimmed) {
+      const override = this.customScopeSessionRoots[trimmed];
+      if (override) return [...override];
+    }
+    return [...this.customScopeRoots];
+  }
+
+  /**
+   * Replaces the folder grants. With a `sessionId` the list belongs to that one
+   * session; without it the global default every other session inherits.
+   */
+  async setCustomScopeRootsFor(roots: unknown, sessionId?: string): Promise<string[]> {
+    const normalized = this.filterExistingRoots(roots);
+    const trimmed = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (trimmed) {
+      this.customScopeSessionRoots = { ...this.customScopeSessionRoots, [trimmed]: normalized };
+      this.kvStorage.set(DSH_CUSTOM_SCOPE_SESSION_ROOTS_KV_KEY, JSON.stringify(this.customScopeSessionRoots));
+      this.hostManager.setSessionCustomScopeRoots(this.customScopeSessionRoots);
+      return [...normalized];
+    }
+    this.customScopeRoots = normalized;
+    this.kvStorage.set(DSH_CUSTOM_SCOPE_ROOTS_KV_KEY, JSON.stringify(normalized));
+    await this.hostManager.setCustomScopeRoots(normalized).catch((error) => {
+      console.warn('[DshBootstrap] Failed to publish custom scope roots to DSH host:', error);
+    });
+    return [...normalized];
+  }
+
+  /** Drops a session's folder override so it falls back to the global list again. */
+  clearCustomScopeSessionRoots(sessionId: string): void {
+    const trimmed = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (!trimmed || !Object.prototype.hasOwnProperty.call(this.customScopeSessionRoots, trimmed)) return;
+    const next = { ...this.customScopeSessionRoots };
+    delete next[trimmed];
+    this.customScopeSessionRoots = next;
+    this.kvStorage.set(DSH_CUSTOM_SCOPE_SESSION_ROOTS_KV_KEY, JSON.stringify(next));
+    this.hostManager.setSessionCustomScopeRoots(next);
+  }
+
+  /** What the home composer staged for the next new session, if anything. */
+  getPendingSessionScope(): DshPendingSessionScope | null {
+    return this.pendingSessionScope ? { ...this.pendingSessionScope } : null;
+  }
+
+  /** Stages (or clears) the settings the next new session picks up once. */
+  setPendingSessionScope(scope: unknown): DshPendingSessionScope | null {
+    const normalized = normalizeDshPendingSessionScope(scope);
+    this.pendingSessionScope = normalized;
+    if (normalized) {
+      this.kvStorage.set(DSH_PENDING_SESSION_SCOPE_KV_KEY, JSON.stringify(normalized));
+    } else {
+      this.kvStorage.delete(DSH_PENDING_SESSION_SCOPE_KV_KEY);
+    }
+    return normalized ? { ...normalized } : null;
+  }
+
+  /**
+   * Hands the staged settings to a brand-new session and forgets them, so the
+   * staging applies to exactly one new session.
+   */
+  consumePendingSessionScope(sessionId: string): DshPendingSessionScope | null {
+    const staged = this.pendingSessionScope;
+    if (!staged) return null;
+    const trimmed = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (!trimmed) return null;
+    if (staged.capabilities) {
+      this.customScopeSessionCapabilities = {
+        ...this.customScopeSessionCapabilities,
+        [trimmed]: { ...staged.capabilities },
+      };
+      this.kvStorage.set(
+        DSH_CUSTOM_SCOPE_SESSION_CAPABILITIES_KV_KEY,
+        JSON.stringify(this.customScopeSessionCapabilities),
+      );
+      this.hostManager.setCustomScopeCapabilities(this.customScopeCapabilities, this.customScopeSessionCapabilities);
+    }
+    if (staged.roots) {
+      this.customScopeSessionRoots = {
+        ...this.customScopeSessionRoots,
+        [trimmed]: [...staged.roots],
+      };
+      this.kvStorage.set(DSH_CUSTOM_SCOPE_SESSION_ROOTS_KV_KEY, JSON.stringify(this.customScopeSessionRoots));
+      this.hostManager.setSessionCustomScopeRoots(this.customScopeSessionRoots);
+    }
+    this.pendingSessionScope = null;
+    this.kvStorage.delete(DSH_PENDING_SESSION_SCOPE_KV_KEY);
+    return { ...staged };
   }
 
   private broadcastScheduledTaskEvent(channel: string, payload?: unknown): void {

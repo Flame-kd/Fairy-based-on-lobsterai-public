@@ -39,6 +39,12 @@ export function getHostState(ctx) {
        * @type {string[]}
        */
       customScopeRoots: [],
+      /**
+       * Per-session overrides of the extra writable folders: a conversation can
+       * carry its own folder list instead of the global one.
+       * @type {Record<string, string[]>}
+       */
+      sessionCustomScopeRoots: {},
       /** @type {Map<string, (() => void)[]>} session -> disposers of granted writable roots */
       customScopeGrantDisposers: new Map(),
       memoryEnabled: true,

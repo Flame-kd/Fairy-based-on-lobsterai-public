@@ -151,6 +151,7 @@ const DefaultPermissionModeSettingRow: React.FC = () => {
       <CustomScopeFoldersDialog
         isOpen={customScopeOpen}
         saving={savingCustomScope}
+        defaultScopeOnly
         onCancel={() => setCustomScopeOpen(false)}
         onConfirm={(value) => { void handleConfirmCustomScope(value); }}
       />

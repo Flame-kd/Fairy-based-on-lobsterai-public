@@ -14,8 +14,11 @@ import Modal from '../common/Modal';
 export interface CustomScopeSaveValue {
   roots: string[];
   capabilities: DshCustomScopeCapabilities;
-  /** When set, the capabilities are stored for this session only. */
-  sessionOnly: boolean;
+  /**
+   * Home composer only: the user ticked "apply to default". Sessions always
+   * save for themselves, so this is false when a `sessionId` is present.
+   */
+  applyToDefault: boolean;
 }
 
 interface CustomScopeFoldersDialogProps {
@@ -27,8 +30,13 @@ interface CustomScopeFoldersDialogProps {
    * they are already working in. It stays a normal entry they can remove.
    */
   workspaceDirectory?: string;
-  /** Enables the "this session only" switch when present. */
+  /** Present inside a conversation: the dialog then saves for that session. */
   sessionId?: string;
+  /**
+   * The settings page edits the global default itself, so the "apply to
+   * default" choice is meaningless there and is left out.
+   */
+  defaultScopeOnly?: boolean;
   onCancel: () => void;
   onConfirm: (value: CustomScopeSaveValue) => void;
 }
@@ -57,6 +65,7 @@ const CustomScopeFoldersDialog: React.FC<CustomScopeFoldersDialogProps> = ({
   saving = false,
   workspaceDirectory,
   sessionId,
+  defaultScopeOnly = false,
   onCancel,
   onConfirm,
 }) => {
@@ -66,8 +75,9 @@ const CustomScopeFoldersDialog: React.FC<CustomScopeFoldersDialogProps> = ({
   const [capabilities, setCapabilities] = useState<DshCustomScopeCapabilities>({
     ...DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES,
   });
-  const [sessionOnly, setSessionOnly] = useState(Boolean(sessionId));
-  const [hasSessionOverride, setHasSessionOverride] = useState(false);
+  // Home composer only: ticked means "write these as the global default".
+  // Unticked stages them for the next new session instead.
+  const [applyToDefault, setApplyToDefault] = useState(false);
   const [loading, setLoading] = useState(false);
   const [picking, setPicking] = useState(false);
 
@@ -75,18 +85,15 @@ const CustomScopeFoldersDialog: React.FC<CustomScopeFoldersDialogProps> = ({
     if (!isOpen) return;
     let active = true;
     setLoading(true);
+    setApplyToDefault(false);
     void Promise.all([
-      dshHostService.getCustomScopeRoots(),
+      dshHostService.getCustomScopeRoots(sessionId),
       dshHostService.getCustomScopeCapabilities(),
     ]).then(([loadedRoots, loadedCapabilities]) => {
       if (!active) return;
       setRoots(withWorkspaceRoot(loadedRoots, workspaceDirectory));
       const sessionOverride = sessionId ? loadedCapabilities.sessions[sessionId] : undefined;
       setCapabilities({ ...(sessionOverride ?? loadedCapabilities.capabilities) });
-      setHasSessionOverride(Boolean(sessionOverride));
-      // A session edits its own switches by default; unticking saves the
-      // global default that new sessions inherit.
-      setSessionOnly(Boolean(sessionId));
       setLoading(false);
     });
     return () => {
@@ -266,26 +273,25 @@ const CustomScopeFoldersDialog: React.FC<CustomScopeFoldersDialogProps> = ({
             </div>
           </div>
 
-          {sessionId && (
+          {sessionId ? (
+            <p className="text-[11px] leading-relaxed text-secondary/85">
+              {i18nService.t('coworkCustomScopeSessionScopeNote')}
+            </p>
+          ) : defaultScopeOnly ? null : (
             <div className="space-y-1">
               <label className="flex items-center gap-2 text-xs text-foreground">
                 <input
                   type="checkbox"
-                  checked={sessionOnly}
-                  onChange={(event) => setSessionOnly(event.target.checked)}
+                  checked={applyToDefault}
+                  onChange={(event) => setApplyToDefault(event.target.checked)}
                   disabled={saving}
                   className="h-3.5 w-3.5 shrink-0"
                 />
-                {i18nService.t('coworkCustomScopeSessionOnly')}
+                {i18nService.t('coworkCustomScopeApplyToDefault')}
               </label>
               <p className="text-[11px] leading-relaxed text-secondary/85">
-                {i18nService.t('coworkCustomScopeSessionOnlyHint')}
+                {i18nService.t('coworkCustomScopeApplyToDefaultHint')}
               </p>
-              {hasSessionOverride && (
-                <p className="text-[11px] leading-relaxed text-secondary">
-                  {i18nService.t('coworkCustomScopeSessionOverrideNote')}
-                </p>
-              )}
             </div>
           )}
         </div>
@@ -302,7 +308,15 @@ const CustomScopeFoldersDialog: React.FC<CustomScopeFoldersDialogProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => { if (canConfirm) onConfirm({ roots, capabilities, sessionOnly }); }}
+            onClick={() => {
+              if (canConfirm) {
+                onConfirm({
+                  roots,
+                  capabilities,
+                  applyToDefault: defaultScopeOnly ? true : (sessionId ? false : applyToDefault),
+                });
+              }
+            }}
             disabled={!canConfirm}
             className="rounded-xl bg-action px-4 py-2 text-sm font-medium text-action-foreground transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50"
           >

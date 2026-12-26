@@ -360,7 +360,12 @@ export function apply(ctx) {
     if (!sessionId || !agent.session) return;
     clearCustomScopeGrants(sessionId);
     if (preset !== CUSTOM_SCOPE_PRESET) return;
-    const roots = Array.isArray(state.customScopeRoots) ? state.customScopeRoots : [];
+    const override = state.sessionCustomScopeRoots && typeof state.sessionCustomScopeRoots === 'object'
+      ? state.sessionCustomScopeRoots[sessionId]
+      : undefined;
+    const roots = Array.isArray(override)
+      ? override
+      : (Array.isArray(state.customScopeRoots) ? state.customScopeRoots : []);
     if (roots.length === 0) return;
     const sandboxPolicy = ctx.get('sandboxPolicy');
     if (!sandboxPolicy || typeof sandboxPolicy.registerWritableRoot !== 'function') return;
@@ -902,6 +907,37 @@ export function apply(ctx) {
                 preset: CUSTOM_SCOPE_PRESET,
               },
             });
+          }
+
+          case 'setSessionCustomScopeRoots': {
+            const p = payload && typeof payload === 'object' ? payload : {};
+            const input = p.roots && typeof p.roots === 'object' && !Array.isArray(p.roots)
+              ? p.roots
+              : {};
+            const next = {};
+            let count = 0;
+            for (const [sessionId, roots] of Object.entries(input)) {
+              if (typeof sessionId !== 'string' || !sessionId.trim() || count >= 256) continue;
+              const list = [];
+              const seen = new Set();
+              for (const item of Array.isArray(roots) ? roots : []) {
+                if (typeof item !== 'string') continue;
+                const trimmed = item.trim();
+                if (!trimmed || trimmed.includes('\0')) continue;
+                if (!/^[a-zA-Z]:[\\/]/.test(trimmed) && !trimmed.startsWith('/')) continue;
+                if (!isGrantableDirectory(trimmed)) continue;
+                const key = trimmed.toLowerCase();
+                if (seen.has(key)) continue;
+                seen.add(key);
+                list.push(trimmed);
+                if (list.length >= 32) break;
+              }
+              next[sessionId] = list;
+              count += 1;
+            }
+            state.sessionCustomScopeRoots = next;
+            syncAllCustomScopeGrants();
+            return jsonResponse({ ok: true, result: { sessions: Object.keys(next) } });
           }
 
           case 'syncHostTools': {

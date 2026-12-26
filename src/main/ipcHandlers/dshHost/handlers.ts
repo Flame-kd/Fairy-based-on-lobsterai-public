@@ -12,6 +12,7 @@ import {
   DSH_BUILTIN_DEVELOPER_AGENT_PRESET_IDS,
   type DshCustomScopeCapabilities,
   DshHostIpc,
+  type DshPendingSessionScope,
   DshPermissionPreset,
   DshPluginApplicationStatus,
   DshPluginUpdateOutcomeKind,
@@ -124,8 +125,9 @@ export interface DshHostIpcDeps {
     preset: DshPermissionPreset,
     sessionId?: string,
   ) => Promise<{ preset: DshPermissionPreset; defaultPreset: DshPermissionPreset }>;
-  getCustomScopeRoots?: () => string[];
-  setCustomScopeRoots?: (roots: unknown) => Promise<string[]>;
+  getCustomScopeRoots?: (sessionId?: string) => string[];
+  setCustomScopeRoots?: (roots: unknown, sessionId?: string) => Promise<string[]>;
+  clearCustomScopeSessionRoots?: (sessionId: string) => void;
   getCustomScopeCapabilities?: () => {
     capabilities: DshCustomScopeCapabilities;
     sessions: Record<string, DshCustomScopeCapabilities>;
@@ -141,6 +143,8 @@ export interface DshHostIpcDeps {
     capabilities: DshCustomScopeCapabilities;
     sessions: Record<string, DshCustomScopeCapabilities>;
   };
+  getPendingSessionScope?: () => DshPendingSessionScope | null;
+  setPendingSessionScope?: (scope: unknown) => DshPendingSessionScope | null;
 }
 
 function getLivePluginClient(manager: DshHostManager): DshTypertClient | null {
@@ -1072,23 +1076,70 @@ export function registerDshHostHandlers(deps: DshHostIpcDeps): void {
     },
   );
 
-  ipcMain.handle(DshHostIpc.GetCustomScopeRoots, () => {
+  ipcMain.handle(DshHostIpc.GetCustomScopeRoots, (_event, payload: { sessionId?: unknown } = {}) => {
     try {
-      return { ok: true, roots: deps.getCustomScopeRoots?.() ?? [] };
+      const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId : undefined;
+      return { ok: true, roots: deps.getCustomScopeRoots?.(sessionId) ?? [] };
     } catch (error) {
       return { ok: false, roots: [], error: error instanceof Error ? error.message : String(error) };
     }
   });
 
-  ipcMain.handle(DshHostIpc.SetCustomScopeRoots, async (_event, payload: { roots?: unknown }) => {
-    if (!deps.setCustomScopeRoots) {
-      return { ok: false, roots: [], error: 'Custom scope handler is not configured' };
+  ipcMain.handle(
+    DshHostIpc.SetCustomScopeRoots,
+    async (_event, payload: { roots?: unknown; sessionId?: unknown }) => {
+      if (!deps.setCustomScopeRoots) {
+        return { ok: false, roots: [], error: 'Custom scope handler is not configured' };
+      }
+      try {
+        const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId : undefined;
+        const roots = await deps.setCustomScopeRoots(payload?.roots, sessionId);
+        return { ok: true, roots };
+      } catch (error) {
+        return { ok: false, roots: [], error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+  );
+
+  ipcMain.handle(
+    DshHostIpc.ClearCustomScopeSessionRoots,
+    (_event, payload: { sessionId?: unknown }) => {
+      try {
+        const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId : '';
+        deps.clearCustomScopeSessionRoots?.(sessionId);
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+  );
+
+  ipcMain.handle(DshHostIpc.GetPendingSessionScope, () => {
+    try {
+      const scope = deps.getPendingSessionScope?.() ?? null;
+      return { ok: true, scope };
+    } catch (error) {
+      return {
+        ok: false,
+        scope: null,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  });
+
+  ipcMain.handle(DshHostIpc.SetPendingSessionScope, (_event, payload: { scope?: unknown }) => {
+    if (!deps.setPendingSessionScope) {
+      return { ok: false, scope: null, error: 'Pending session scope handler is not configured' };
     }
     try {
-      const roots = await deps.setCustomScopeRoots(payload?.roots);
-      return { ok: true, roots };
+      const scope = deps.setPendingSessionScope(payload?.scope);
+      return { ok: true, scope };
     } catch (error) {
-      return { ok: false, roots: [], error: error instanceof Error ? error.message : String(error) };
+      return {
+        ok: false,
+        scope: null,
+        error: error instanceof Error ? error.message : String(error),
+      };
     }
   });
 

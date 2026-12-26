@@ -37,6 +37,7 @@ import {
   type DshProgressiveCapability,
   DshSearchPolicy,
   resolveDshCustomScopeCapabilities,
+  resolveDshCustomScopeRoots,
   WORKSPACES_DIR_NAME,
 } from '../../../shared/dshEngine/hostConstants';
 import type { McpToolFilter } from '../../../shared/mcp/toolFilter';
@@ -691,6 +692,7 @@ export class DshHostManager extends EventEmitter {
   private readonly lastSubagentBindings = new Map<string, DshSubagentAgentBinding>();
   private lastPermissionPreset: DshPermissionPreset = DEFAULT_DSH_PERMISSION_PRESET;
   private lastCustomScopeRoots: string[] = [];
+  private lastSessionCustomScopeRoots: Record<string, string[]> = {};
   private lastCustomScopeCapabilities: DshCustomScopeCapabilities = { ...DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES };
   private lastSessionCustomScopeCapabilities: Record<string, DshCustomScopeCapabilities> = {};
   private readonly lastSessionPermissionPresets = new Map<string, DshPermissionPreset>();
@@ -876,6 +878,7 @@ export class DshHostManager extends EventEmitter {
     this.lastSubagentBindings.clear();
     this.lastSessionPermissionPresets.clear();
     this.lastCustomScopeRoots = [];
+    this.lastSessionCustomScopeRoots = {};
     this.lastCustomScopeCapabilities = { ...DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES };
     this.lastSessionCustomScopeCapabilities = {};
     this.approvalCallContexts.clear();
@@ -1134,6 +1137,25 @@ export class DshHostManager extends EventEmitter {
   ): void {
     this.lastCustomScopeCapabilities = { ...capabilities };
     if (sessionOverrides) this.lastSessionCustomScopeCapabilities = { ...sessionOverrides };
+  }
+
+  /**
+   * Publishes the per-session folder overrides. The approval evaluator reads
+   * them locally, and the host needs them too so its sandbox accepts writes to
+   * a session's own folders.
+   */
+  setSessionCustomScopeRoots(sessionOverrides: Record<string, string[]>): void {
+    this.lastSessionCustomScopeRoots = { ...sessionOverrides };
+    if (!this.isReady() && !this.hasLiveHost()) return;
+    try {
+      void this.getClient()
+        .callOps(DshOpsAction.SetSessionCustomScopeRoots, { roots: this.lastSessionCustomScopeRoots }, AbortSignal.timeout(5000))
+        .catch((error) => {
+          console.warn('[DshHostManager] Failed to publish session custom scope roots:', error);
+        });
+    } catch (error) {
+      console.warn('[DshHostManager] Failed to publish session custom scope roots:', error);
+    }
   }
 
   consumeApprovalCallContext(callId: string): DshApprovalCallContext | null {
@@ -1728,7 +1750,11 @@ export class DshHostManager extends EventEmitter {
             : undefined,
           permissionPreset,
           customScopeRoots: permissionPreset === DshPermissionPreset.CustomScope
-            ? this.lastCustomScopeRoots
+            ? resolveDshCustomScopeRoots(
+              this.lastCustomScopeRoots,
+              this.lastSessionCustomScopeRoots,
+              typeof body.coworkSessionId === 'string' ? body.coworkSessionId : undefined,
+            )
             : undefined,
           customScopeCapabilities: permissionPreset === DshPermissionPreset.CustomScope
             ? resolveDshCustomScopeCapabilities(

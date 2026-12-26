@@ -10879,17 +10879,24 @@ if (!gotTheLock) {
       if (sessionId && (!current() || !canViewCoworkSession(sessionId))) throw new Error(t('authAccountChanged'));
       return result;
     },
-    getCustomScopeRoots: () => getDshBootstrap().getCustomScopeRoots(),
-    setCustomScopeRoots: async roots => {
-      if (!accountRuntimeReady || !remoteCredentialsAllowed) throw new Error(t('authAccountChanged'));
-      return getDshBootstrap().setCustomScopeRoots(roots);
+    getCustomScopeRoots: sessionId => {
+      if (sessionId && (!current() || !canViewCoworkSession(sessionId))) throw new Error(t('authAccountChanged'));
+      return getDshBootstrap().getCustomScopeRootsFor(sessionId);
     },
+    setCustomScopeRoots: async (roots, sessionId) => {
+      if (sessionId && (!current() || !canViewCoworkSession(sessionId))) throw new Error(t('authAccountChanged'));
+      if (!accountRuntimeReady || !remoteCredentialsAllowed) throw new Error(t('authAccountChanged'));
+      return getDshBootstrap().setCustomScopeRootsFor(roots, sessionId);
+    },
+    clearCustomScopeSessionRoots: sessionId => getDshBootstrap().clearCustomScopeSessionRoots(sessionId),
     getCustomScopeCapabilities: () => getDshBootstrap().getCustomScopeCapabilities(),
     setCustomScopeCapabilities: (capabilities, sessionId) => {
       if (sessionId && (!current() || !canViewCoworkSession(sessionId))) throw new Error(t('authAccountChanged'));
       return getDshBootstrap().setCustomScopeCapabilities(capabilities, sessionId);
     },
     clearCustomScopeSessionCapabilities: sessionId => getDshBootstrap().clearCustomScopeSessionCapabilities(sessionId),
+    getPendingSessionScope: () => getDshBootstrap().getPendingSessionScope(),
+    setPendingSessionScope: scope => getDshBootstrap().setPendingSessionScope(scope),
   });
 
   registerMigrationV2Handlers({

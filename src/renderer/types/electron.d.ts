@@ -2751,16 +2751,17 @@ interface IElectronAPI {
       defaultPreset?: 'read-only' | 'workspace-write' | 'custom-scope' | 'danger-full-access';
       error?: string;
     }>;
-    getCustomScopeRoots: () => Promise<{
+    getCustomScopeRoots: (sessionId?: string) => Promise<{
       ok: boolean;
       roots: string[];
       error?: string;
     }>;
-    setCustomScopeRoots: (roots: string[]) => Promise<{
+    setCustomScopeRoots: (roots: string[], sessionId?: string) => Promise<{
       ok: boolean;
       roots: string[];
       error?: string;
     }>;
+    clearCustomScopeSessionRoots: (sessionId: string) => Promise<{ ok: boolean; error?: string }>;
     getCustomScopeCapabilities: () => Promise<{
       ok: boolean;
       capabilities: import('../../shared/dshEngine/hostConstants').DshCustomScopeCapabilities;
@@ -2780,6 +2781,16 @@ interface IElectronAPI {
       ok: boolean;
       capabilities: import('../../shared/dshEngine/hostConstants').DshCustomScopeCapabilities;
       sessions: Record<string, import('../../shared/dshEngine/hostConstants').DshCustomScopeCapabilities>;
+      error?: string;
+    }>;
+    getPendingSessionScope: () => Promise<{
+      ok: boolean;
+      scope: import('../../shared/dshEngine/hostConstants').DshPendingSessionScope | null;
+      error?: string;
+    }>;
+    setPendingSessionScope: (scope: import('../../shared/dshEngine/hostConstants').DshPendingSessionScope | null) => Promise<{
+      ok: boolean;
+      scope: import('../../shared/dshEngine/hostConstants').DshPendingSessionScope | null;
       error?: string;
     }>;
   };

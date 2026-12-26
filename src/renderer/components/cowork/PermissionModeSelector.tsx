@@ -66,9 +66,21 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
   useEffect(() => {
     setConfirmFullAccessOpen(false);
     let active = true;
-    void dshHostService.getPermissionPreset(normalizedSessionId).then((res) => {
-      if (active) setPreset(res.preset);
-    });
+    void (async () => {
+      const res = await dshHostService.getPermissionPreset(normalizedSessionId);
+      if (!active) return;
+      // On the home composer a staged scope for the next new conversation is
+      // what that conversation will actually use, so show it.
+      if (!normalizedSessionId) {
+        const staged = await dshHostService.getPendingSessionScope();
+        if (!active) return;
+        if (staged?.preset) {
+          setPreset(staged.preset);
+          return;
+        }
+      }
+      setPreset(res.preset);
+    })();
     return () => {
       active = false;
     };
@@ -173,35 +185,69 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
     setConfirmFullAccessOpen(false);
   };
 
-  const handleConfirmCustomScope = async ({ roots, capabilities, sessionOnly }: CustomScopeSaveValue) => {
+  const handleConfirmCustomScope = async ({ roots, capabilities, applyToDefault }: CustomScopeSaveValue) => {
     if (savingCustomScope) return;
     setSavingCustomScope(true);
     try {
-      const saved = await dshHostService.setCustomScopeRoots(roots);
-      if (!saved.ok) {
-        console.warn('[PermissionModeSelector] failed to save custom scope folders:', saved.error ?? 'unknown error');
+      if (normalizedSessionId) {
+        // Inside a conversation the settings always belong to this session.
+        const saved = await dshHostService.setCustomScopeRoots(roots, normalizedSessionId);
+        if (!saved.ok) {
+          console.warn('[PermissionModeSelector] failed to save custom scope folders:', saved.error ?? 'unknown error');
+          return;
+        }
+        const savedCapabilities = await dshHostService.setCustomScopeCapabilities(capabilities, normalizedSessionId);
+        if (!savedCapabilities.ok) {
+          console.warn('[PermissionModeSelector] failed to save custom scope capabilities:', savedCapabilities.error ?? 'unknown error');
+          return;
+        }
+        if (preset !== DshPermissionPreset.CustomScope) {
+          const res = await dshHostService.setPermissionPreset(
+            DshPermissionPreset.CustomScope,
+            normalizedSessionId,
+          );
+          if (!res.ok) return;
+          setPreset(res.preset ?? DshPermissionPreset.CustomScope);
+        }
+        setCustomScopeOpen(false);
         return;
       }
-      const savedCapabilities = await dshHostService.setCustomScopeCapabilities(
-        capabilities,
-        sessionOnly ? normalizedSessionId : undefined,
-      );
-      if (!savedCapabilities.ok) {
-        console.warn('[PermissionModeSelector] failed to save custom scope capabilities:', savedCapabilities.error ?? 'unknown error');
-        return;
-      }
-      if (!sessionOnly && normalizedSessionId) {
-        // The switches now match the global default, so the per-session override
-        // would only shadow that default with the same value.
-        await dshHostService.clearCustomScopeSessionCapabilities(normalizedSessionId);
+      if (applyToDefault) {
+        // Home composer with "apply to default" ticked: write the global default.
+        const saved = await dshHostService.setCustomScopeRoots(roots);
+        if (!saved.ok) {
+          console.warn('[PermissionModeSelector] failed to save custom scope folders:', saved.error ?? 'unknown error');
+          return;
+        }
+        const savedCapabilities = await dshHostService.setCustomScopeCapabilities(capabilities);
+        if (!savedCapabilities.ok) {
+          console.warn('[PermissionModeSelector] failed to save custom scope capabilities:', savedCapabilities.error ?? 'unknown error');
+          return;
+        }
+        await dshHostService.setPendingSessionScope(null);
+      } else {
+        // Home composer without "apply to default": stage for the next new
+        // conversation only; the global default stays untouched.
+        const staged = await dshHostService.setPendingSessionScope({
+          preset: DshPermissionPreset.CustomScope,
+          roots,
+          capabilities,
+        });
+        if (!staged) {
+          console.warn('[PermissionModeSelector] failed to stage the next session scope');
+          return;
+        }
       }
       if (preset !== DshPermissionPreset.CustomScope) {
-        const res = await dshHostService.setPermissionPreset(
-          DshPermissionPreset.CustomScope,
-          normalizedSessionId,
-        );
-        if (!res.ok) return;
-        setPreset(res.preset ?? DshPermissionPreset.CustomScope);
+        // Nothing to change globally when staging; the next session picks up
+        // the preset through the staged scope instead.
+        if (applyToDefault) {
+          const res = await dshHostService.setPermissionPreset(DshPermissionPreset.CustomScope);
+          if (!res.ok) return;
+          setPreset(res.preset ?? DshPermissionPreset.CustomScope);
+        } else {
+          setPreset(DshPermissionPreset.CustomScope);
+        }
       }
       setCustomScopeOpen(false);
     } finally {

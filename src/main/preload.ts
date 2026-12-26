@@ -2176,9 +2176,12 @@ contextBridge.exposeInMainWorld('electron', {
     getPermissionPreset: (sessionId?: string) => ipcRenderer.invoke(DshHostIpc.GetPermissionPreset, sessionId),
     setPermissionPreset: (preset: string, sessionId?: string) =>
       ipcRenderer.invoke(DshHostIpc.SetPermissionPreset, { preset, ...(sessionId ? { sessionId } : {}) }),
-    getCustomScopeRoots: () => ipcRenderer.invoke(DshHostIpc.GetCustomScopeRoots),
-    setCustomScopeRoots: (roots: string[]) =>
-      ipcRenderer.invoke(DshHostIpc.SetCustomScopeRoots, { roots }),
+    getCustomScopeRoots: (sessionId?: string) =>
+      ipcRenderer.invoke(DshHostIpc.GetCustomScopeRoots, sessionId ? { sessionId } : {}),
+    setCustomScopeRoots: (roots: string[], sessionId?: string) =>
+      ipcRenderer.invoke(DshHostIpc.SetCustomScopeRoots, { roots, ...(sessionId ? { sessionId } : {}) }),
+    clearCustomScopeSessionRoots: (sessionId: string) =>
+      ipcRenderer.invoke(DshHostIpc.ClearCustomScopeSessionRoots, { sessionId }),
     getCustomScopeCapabilities: () => ipcRenderer.invoke(DshHostIpc.GetCustomScopeCapabilities),
     setCustomScopeCapabilities: (capabilities: unknown, sessionId?: string) =>
       ipcRenderer.invoke(DshHostIpc.SetCustomScopeCapabilities, {
@@ -2187,6 +2190,9 @@ contextBridge.exposeInMainWorld('electron', {
       }),
     clearCustomScopeSessionCapabilities: (sessionId: string) =>
       ipcRenderer.invoke(DshHostIpc.ClearCustomScopeSessionCapabilities, { sessionId }),
+    getPendingSessionScope: () => ipcRenderer.invoke(DshHostIpc.GetPendingSessionScope),
+    setPendingSessionScope: (scope: unknown) =>
+      ipcRenderer.invoke(DshHostIpc.SetPendingSessionScope, { scope }),
   },
   migrationV2: {
     getReport: () => ipcRenderer.invoke(MigrationV2Ipc.GetReport),

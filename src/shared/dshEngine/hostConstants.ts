@@ -149,6 +149,7 @@ export const DshOpsAction = {
   SyncWebAccessPolicy: 'syncWebAccessPolicy',
   SetPermissionPreset: 'setPermissionPreset',
   SetCustomScopeRoots: 'setCustomScopeRoots',
+  SetSessionCustomScopeRoots: 'setSessionCustomScopeRoots',
   ListPluginSkills: 'listPluginSkills',
 } as const;
 export type DshOpsAction = typeof DshOpsAction[keyof typeof DshOpsAction];
@@ -186,6 +187,8 @@ export const DSH_CUSTOM_SCOPE_ROOTS_KV_KEY = 'dsh.permissionPreset.customScopeRo
 export const DSH_CUSTOM_SCOPE_CAPABILITIES_KV_KEY = 'dsh.permissionPreset.customScopeCapabilities';
 /** Per-session overrides of the custom-scope capability switches. */
 export const DSH_CUSTOM_SCOPE_SESSION_CAPABILITIES_KV_KEY = 'dsh.permissionPreset.customScopeSessionCapabilities';
+/** Per-session overrides of the custom-scope folder list. */
+export const DSH_CUSTOM_SCOPE_SESSION_ROOTS_KV_KEY = 'dsh.permissionPreset.customScopeSessionRoots';
 
 /** How freely terminal (shell) calls run inside the custom permission scope. */
 export const DshCustomScopeTerminalAccess = {
@@ -242,6 +245,34 @@ export function normalizeDshCustomScopeSessionCapabilities(
   return result;
 }
 
+/** Per-session folder overrides: `{ [coworkSessionId]: roots }`. */
+export function normalizeDshCustomScopeSessionRoots(
+  value: unknown,
+): Record<string, string[]> {
+  const raw = value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+  const result: Record<string, string[]> = {};
+  let count = 0;
+  for (const [sessionId, roots] of Object.entries(raw)) {
+    if (!sessionId.trim() || count >= 256) continue;
+    result[sessionId] = normalizeDshCustomScopeRoots(roots);
+    count += 1;
+  }
+  return result;
+}
+
+/** The folder list a session runs with: its own override, else the global default. */
+export function resolveDshCustomScopeRoots(
+  globalRoots: readonly string[],
+  sessionOverrides: Record<string, string[]> | undefined,
+  coworkSessionId?: string,
+): string[] {
+  if (!coworkSessionId) return [...globalRoots];
+  const override = sessionOverrides?.[coworkSessionId];
+  return override ? [...override] : [...globalRoots];
+}
+
 /** The capabilities a session runs with: its own override, else the global default. */
 export function resolveDshCustomScopeCapabilities(
   globalCapabilities: DshCustomScopeCapabilities,
@@ -284,6 +315,35 @@ export const DSH_BUILTIN_DEVELOPER_AGENT_PRESET_IDS = [
   'cordis',
 ] as const;
 export const DSH_PERMISSION_PRESET_KV_KEY = 'dsh.permissionPreset.default';
+/** Scope settings the home composer staged for the next new session only. */
+export const DSH_PENDING_SESSION_SCOPE_KV_KEY = 'dsh.permissionPreset.pendingNextSession';
+
+/**
+ * What the home (non-conversation) composer staged when the user kept
+ * "apply to default" unticked: the next new session picks these up once and
+ * then they are gone.
+ */
+export interface DshPendingSessionScope {
+  preset?: DshPermissionPreset;
+  roots?: string[];
+  capabilities?: DshCustomScopeCapabilities;
+}
+
+export function normalizeDshPendingSessionScope(value: unknown): DshPendingSessionScope | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const preset = parseDshPermissionPreset(raw.preset) ?? undefined;
+  const roots = raw.roots === undefined ? undefined : normalizeDshCustomScopeRoots(raw.roots);
+  const capabilities = raw.capabilities === undefined
+    ? undefined
+    : normalizeDshCustomScopeCapabilities(raw.capabilities);
+  if (preset === undefined && roots === undefined && capabilities === undefined) return null;
+  return {
+    ...(preset !== undefined ? { preset } : {}),
+    ...(roots !== undefined ? { roots } : {}),
+    ...(capabilities !== undefined ? { capabilities } : {}),
+  };
+}
 
 export function parseDshPermissionPreset(value: unknown): DshPermissionPreset | null {
   if (typeof value !== 'string') return null;
@@ -444,9 +504,12 @@ export const DshHostIpc = {
   SetPermissionPreset: 'dshHost:setPermissionPreset',
   GetCustomScopeRoots: 'dshHost:getCustomScopeRoots',
   SetCustomScopeRoots: 'dshHost:setCustomScopeRoots',
+  ClearCustomScopeSessionRoots: 'dshHost:clearCustomScopeSessionRoots',
   GetCustomScopeCapabilities: 'dshHost:getCustomScopeCapabilities',
   SetCustomScopeCapabilities: 'dshHost:setCustomScopeCapabilities',
   ClearCustomScopeSessionCapabilities: 'dshHost:clearCustomScopeSessionCapabilities',
+  GetPendingSessionScope: 'dshHost:getPendingSessionScope',
+  SetPendingSessionScope: 'dshHost:setPendingSessionScope',
 } as const;
 export type DshHostIpc = typeof DshHostIpc[keyof typeof DshHostIpc];
 
