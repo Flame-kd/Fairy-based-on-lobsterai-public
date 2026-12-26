@@ -2179,6 +2179,14 @@ contextBridge.exposeInMainWorld('electron', {
     getCustomScopeRoots: () => ipcRenderer.invoke(DshHostIpc.GetCustomScopeRoots),
     setCustomScopeRoots: (roots: string[]) =>
       ipcRenderer.invoke(DshHostIpc.SetCustomScopeRoots, { roots }),
+    getCustomScopeCapabilities: () => ipcRenderer.invoke(DshHostIpc.GetCustomScopeCapabilities),
+    setCustomScopeCapabilities: (capabilities: unknown, sessionId?: string) =>
+      ipcRenderer.invoke(DshHostIpc.SetCustomScopeCapabilities, {
+        capabilities,
+        ...(sessionId ? { sessionId } : {}),
+      }),
+    clearCustomScopeSessionCapabilities: (sessionId: string) =>
+      ipcRenderer.invoke(DshHostIpc.ClearCustomScopeSessionCapabilities, { sessionId }),
   },
   migrationV2: {
     getReport: () => ipcRenderer.invoke(MigrationV2Ipc.GetReport),

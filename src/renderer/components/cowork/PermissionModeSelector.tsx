@@ -20,7 +20,7 @@ import {
   shouldApplyPermissionPresetEvent,
 } from '../../services/dshHost';
 import { i18nService } from '../../services/i18n';
-import CustomScopeFoldersDialog from './CustomScopeFoldersDialog';
+import CustomScopeFoldersDialog, { type CustomScopeSaveValue } from './CustomScopeFoldersDialog';
 import FullAccessConfirmDialog from './FullAccessConfirmDialog';
 import {
   getPermissionPresetOption,
@@ -173,7 +173,7 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
     setConfirmFullAccessOpen(false);
   };
 
-  const handleConfirmCustomScope = async (roots: string[]) => {
+  const handleConfirmCustomScope = async ({ roots, capabilities, sessionOnly }: CustomScopeSaveValue) => {
     if (savingCustomScope) return;
     setSavingCustomScope(true);
     try {
@@ -181,6 +181,19 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
       if (!saved.ok) {
         console.warn('[PermissionModeSelector] failed to save custom scope folders:', saved.error ?? 'unknown error');
         return;
+      }
+      const savedCapabilities = await dshHostService.setCustomScopeCapabilities(
+        capabilities,
+        sessionOnly ? normalizedSessionId : undefined,
+      );
+      if (!savedCapabilities.ok) {
+        console.warn('[PermissionModeSelector] failed to save custom scope capabilities:', savedCapabilities.error ?? 'unknown error');
+        return;
+      }
+      if (!sessionOnly && normalizedSessionId) {
+        // The switches now match the global default, so the per-session override
+        // would only shadow that default with the same value.
+        await dshHostService.clearCustomScopeSessionCapabilities(normalizedSessionId);
       }
       if (preset !== DshPermissionPreset.CustomScope) {
         const res = await dshHostService.setPermissionPreset(
@@ -279,8 +292,9 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
         isOpen={customScopeOpen}
         saving={savingCustomScope}
         workspaceDirectory={workspaceDirectory}
+        sessionId={normalizedSessionId}
         onCancel={() => setCustomScopeOpen(false)}
-        onConfirm={(roots) => { void handleConfirmCustomScope(roots); }}
+        onConfirm={(value) => { void handleConfirmCustomScope(value); }}
       />
     </div>
   );

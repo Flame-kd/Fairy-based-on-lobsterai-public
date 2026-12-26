@@ -2761,6 +2761,27 @@ interface IElectronAPI {
       roots: string[];
       error?: string;
     }>;
+    getCustomScopeCapabilities: () => Promise<{
+      ok: boolean;
+      capabilities: import('../../shared/dshEngine/hostConstants').DshCustomScopeCapabilities;
+      sessions: Record<string, import('../../shared/dshEngine/hostConstants').DshCustomScopeCapabilities>;
+      error?: string;
+    }>;
+    setCustomScopeCapabilities: (
+      capabilities: import('../../shared/dshEngine/hostConstants').DshCustomScopeCapabilities,
+      sessionId?: string,
+    ) => Promise<{
+      ok: boolean;
+      capabilities: import('../../shared/dshEngine/hostConstants').DshCustomScopeCapabilities;
+      sessions: Record<string, import('../../shared/dshEngine/hostConstants').DshCustomScopeCapabilities>;
+      error?: string;
+    }>;
+    clearCustomScopeSessionCapabilities: (sessionId: string) => Promise<{
+      ok: boolean;
+      capabilities: import('../../shared/dshEngine/hostConstants').DshCustomScopeCapabilities;
+      sessions: Record<string, import('../../shared/dshEngine/hostConstants').DshCustomScopeCapabilities>;
+      error?: string;
+    }>;
   };
   migrationV2: {
     getReport: () => Promise<import('../../shared/migration/constants').MigrationV2Report | null>;

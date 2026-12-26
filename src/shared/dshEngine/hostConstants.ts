@@ -183,6 +183,74 @@ export type DshPermissionPreset = typeof DshPermissionPreset[keyof typeof DshPer
 
 export const DEFAULT_DSH_PERMISSION_PRESET: DshPermissionPreset = DshPermissionPreset.WorkspaceWrite;
 export const DSH_CUSTOM_SCOPE_ROOTS_KV_KEY = 'dsh.permissionPreset.customScopeRoots';
+export const DSH_CUSTOM_SCOPE_CAPABILITIES_KV_KEY = 'dsh.permissionPreset.customScopeCapabilities';
+/** Per-session overrides of the custom-scope capability switches. */
+export const DSH_CUSTOM_SCOPE_SESSION_CAPABILITIES_KV_KEY = 'dsh.permissionPreset.customScopeSessionCapabilities';
+
+/** How freely terminal (shell) calls run inside the custom permission scope. */
+export const DshCustomScopeTerminalAccess = {
+  /** Every shell call keeps the ordinary approval path. */
+  Off: 'off',
+  /** Ordinary commands run freely; destructive ones still ask. */
+  Safe: 'safe',
+  /** Every shell call runs without asking. */
+  All: 'all',
+} as const;
+export type DshCustomScopeTerminalAccess =
+  typeof DshCustomScopeTerminalAccess[keyof typeof DshCustomScopeTerminalAccess];
+
+export interface DshCustomScopeCapabilities {
+  terminal: DshCustomScopeTerminalAccess;
+  /** `lobster_schedule` writes (create/update/toggle/delete) run without asking. */
+  schedules: boolean;
+  /** The `lobster_logs` tool runs without asking. */
+  logs: boolean;
+}
+
+export const DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES: DshCustomScopeCapabilities = {
+  terminal: DshCustomScopeTerminalAccess.Off,
+  schedules: false,
+  logs: false,
+};
+
+export function normalizeDshCustomScopeCapabilities(value: unknown): DshCustomScopeCapabilities {
+  const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  const terminal = raw.terminal;
+  return {
+    terminal: terminal === DshCustomScopeTerminalAccess.Safe || terminal === DshCustomScopeTerminalAccess.All
+      ? terminal
+      : DshCustomScopeTerminalAccess.Off,
+    schedules: raw.schedules === true,
+    logs: raw.logs === true,
+  };
+}
+
+/** Per-session capability overrides: `{ [coworkSessionId]: capabilities }`. */
+export function normalizeDshCustomScopeSessionCapabilities(
+  value: unknown,
+): Record<string, DshCustomScopeCapabilities> {
+  const raw = value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+  const result: Record<string, DshCustomScopeCapabilities> = {};
+  let count = 0;
+  for (const [sessionId, capabilities] of Object.entries(raw)) {
+    if (!sessionId.trim() || count >= 256) continue;
+    result[sessionId] = normalizeDshCustomScopeCapabilities(capabilities);
+    count += 1;
+  }
+  return result;
+}
+
+/** The capabilities a session runs with: its own override, else the global default. */
+export function resolveDshCustomScopeCapabilities(
+  globalCapabilities: DshCustomScopeCapabilities,
+  sessionOverrides: Record<string, DshCustomScopeCapabilities> | undefined,
+  coworkSessionId?: string,
+): DshCustomScopeCapabilities {
+  if (!coworkSessionId) return globalCapabilities;
+  return sessionOverrides?.[coworkSessionId] ?? globalCapabilities;
+}
 /** Upper bound on extra folders granted to the custom permission scope. */
 export const DSH_CUSTOM_SCOPE_ROOTS_LIMIT = 32;
 
@@ -376,6 +444,9 @@ export const DshHostIpc = {
   SetPermissionPreset: 'dshHost:setPermissionPreset',
   GetCustomScopeRoots: 'dshHost:getCustomScopeRoots',
   SetCustomScopeRoots: 'dshHost:setCustomScopeRoots',
+  GetCustomScopeCapabilities: 'dshHost:getCustomScopeCapabilities',
+  SetCustomScopeCapabilities: 'dshHost:setCustomScopeCapabilities',
+  ClearCustomScopeSessionCapabilities: 'dshHost:clearCustomScopeSessionCapabilities',
 } as const;
 export type DshHostIpc = typeof DshHostIpc[keyof typeof DshHostIpc];
 

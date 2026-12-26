@@ -183,6 +183,18 @@ const BUILTIN_HOST_TOOL_SPECS = [
     },
     isConcurrencySafe: false,
   },
+  {
+    name: 'lobster_logs',
+    description: '读取 LobsterAI 应用日志。不带 name 时列出可读日志；带上 name 时返回该日志的末尾若干行（默认 100 行，最多 500 行）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: '日志文件名（如 cowork.log、dsh.log）。省略则列出可用日志。' },
+        lines: { type: 'number', description: '返回末尾多少行（默认 100，最多 500）。' },
+      },
+    },
+    isConcurrencySafe: true,
+  },
 ];
 
 function createBridgeTool(ctx, state, spec) {

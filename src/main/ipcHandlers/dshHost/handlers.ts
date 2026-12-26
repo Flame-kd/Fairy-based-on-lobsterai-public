@@ -7,8 +7,10 @@ import * as fs from 'fs';
 
 import {
   DEFAULT_DSH_AGENT_PRESET_ID,
+  DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES,
   DEFAULT_DSH_PERMISSION_PRESET,
   DSH_BUILTIN_DEVELOPER_AGENT_PRESET_IDS,
+  type DshCustomScopeCapabilities,
   DshHostIpc,
   DshPermissionPreset,
   DshPluginApplicationStatus,
@@ -124,6 +126,21 @@ export interface DshHostIpcDeps {
   ) => Promise<{ preset: DshPermissionPreset; defaultPreset: DshPermissionPreset }>;
   getCustomScopeRoots?: () => string[];
   setCustomScopeRoots?: (roots: unknown) => Promise<string[]>;
+  getCustomScopeCapabilities?: () => {
+    capabilities: DshCustomScopeCapabilities;
+    sessions: Record<string, DshCustomScopeCapabilities>;
+  };
+  setCustomScopeCapabilities?: (
+    capabilities: unknown,
+    sessionId?: string,
+  ) => {
+    capabilities: DshCustomScopeCapabilities;
+    sessions: Record<string, DshCustomScopeCapabilities>;
+  };
+  clearCustomScopeSessionCapabilities?: (sessionId: string) => {
+    capabilities: DshCustomScopeCapabilities;
+    sessions: Record<string, DshCustomScopeCapabilities>;
+  };
 }
 
 function getLivePluginClient(manager: DshHostManager): DshTypertClient | null {
@@ -1074,4 +1091,53 @@ export function registerDshHostHandlers(deps: DshHostIpcDeps): void {
       return { ok: false, roots: [], error: error instanceof Error ? error.message : String(error) };
     }
   });
+
+  ipcMain.handle(DshHostIpc.GetCustomScopeCapabilities, () => {
+    try {
+      const result = deps.getCustomScopeCapabilities?.() ?? {
+        capabilities: { ...DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES },
+        sessions: {},
+      };
+      return { ok: true, ...result };
+    } catch (error) {
+      return {
+        ok: false,
+        capabilities: { ...DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES },
+        sessions: {},
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  });
+
+  ipcMain.handle(
+    DshHostIpc.SetCustomScopeCapabilities,
+    (_event, payload: { capabilities?: unknown; sessionId?: unknown }) => {
+      if (!deps.setCustomScopeCapabilities) {
+        return { ok: false, error: 'Custom scope capability handler is not configured' };
+      }
+      try {
+        const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId : undefined;
+        const result = deps.setCustomScopeCapabilities(payload?.capabilities, sessionId);
+        return { ok: true, ...result };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+  );
+
+  ipcMain.handle(
+    DshHostIpc.ClearCustomScopeSessionCapabilities,
+    (_event, payload: { sessionId?: unknown }) => {
+      if (!deps.clearCustomScopeSessionCapabilities) {
+        return { ok: false, error: 'Custom scope capability handler is not configured' };
+      }
+      try {
+        const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId : '';
+        const result = deps.clearCustomScopeSessionCapabilities(sessionId);
+        return { ok: true, ...result };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+  );
 }

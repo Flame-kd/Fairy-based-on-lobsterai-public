@@ -12,7 +12,9 @@ import {
 
 import {
   DEFAULT_DSH_AGENT_PRESET_ID,
+  DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES,
   DEFAULT_DSH_PERMISSION_PRESET,
+  type DshCustomScopeCapabilities,
   type DshPermissionPreset,
   type DshPluginApplicationStatus,
   type DshPluginAvailability,
@@ -22,6 +24,8 @@ import {
   type DshPluginUpdateKind,
   type DshPluginUpdateOutcomeKind,
   type DshPluginUpdateStep,
+  normalizeDshCustomScopeCapabilities,
+  normalizeDshCustomScopeSessionCapabilities,
 } from '../../shared/dshEngine/hostConstants';
 import type { Model } from '../store/slices/modelSlice';
 
@@ -848,6 +852,77 @@ export const dshHostService = {
       return {
         ok: false,
         roots,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  },
+
+  async getCustomScopeCapabilities(): Promise<{
+    capabilities: DshCustomScopeCapabilities;
+    sessions: Record<string, DshCustomScopeCapabilities>;
+  }> {
+    const fallback = {
+      capabilities: { ...DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES },
+      sessions: {},
+    };
+    try {
+      const res = await window.electron.dshHost.getCustomScopeCapabilities();
+      if (!res?.ok) return fallback;
+      return {
+        capabilities: normalizeDshCustomScopeCapabilities(res.capabilities),
+        sessions: normalizeDshCustomScopeSessionCapabilities(res.sessions),
+      };
+    } catch {
+      return fallback;
+    }
+  },
+
+  async setCustomScopeCapabilities(
+    capabilities: DshCustomScopeCapabilities,
+    sessionId?: string,
+  ): Promise<{
+    ok: boolean;
+    capabilities: DshCustomScopeCapabilities;
+    sessions: Record<string, DshCustomScopeCapabilities>;
+    error?: string;
+  }> {
+    try {
+      const res = await window.electron.dshHost.setCustomScopeCapabilities(capabilities, sessionId);
+      return {
+        ok: res?.ok === true,
+        capabilities: normalizeDshCustomScopeCapabilities(res?.capabilities),
+        sessions: normalizeDshCustomScopeSessionCapabilities(res?.sessions),
+        ...(res?.error ? { error: res.error } : {}),
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        capabilities: { ...DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES },
+        sessions: {},
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  },
+
+  async clearCustomScopeSessionCapabilities(sessionId: string): Promise<{
+    ok: boolean;
+    capabilities: DshCustomScopeCapabilities;
+    sessions: Record<string, DshCustomScopeCapabilities>;
+    error?: string;
+  }> {
+    try {
+      const res = await window.electron.dshHost.clearCustomScopeSessionCapabilities(sessionId);
+      return {
+        ok: res?.ok === true,
+        capabilities: normalizeDshCustomScopeCapabilities(res?.capabilities),
+        sessions: normalizeDshCustomScopeSessionCapabilities(res?.sessions),
+        ...(res?.error ? { error: res.error } : {}),
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        capabilities: { ...DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES },
+        sessions: {},
         error: error instanceof Error ? error.message : String(error),
       };
     }

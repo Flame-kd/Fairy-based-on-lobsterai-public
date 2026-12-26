@@ -30,16 +30,22 @@ import {
   CoworkSessionStatusValue,
 } from '../../../shared/cowork/constants';
 import {
+  DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES,
+  DSH_CUSTOM_SCOPE_CAPABILITIES_KV_KEY,
   DSH_CUSTOM_SCOPE_ROOTS_KV_KEY,
+  DSH_CUSTOM_SCOPE_SESSION_CAPABILITIES_KV_KEY,
   DSH_ECOSYSTEM_PARTITION,
   DSH_PERMISSION_PRESET_KV_KEY,
   DSH_PROFILE_DIR_NAME,
   DSH_SESSION_ID_PREFIX,
+  type DshCustomScopeCapabilities,
   DshHostPhase,
   DshOpsAction,
   type DshPermissionPreset,
   type DshProgressiveCapability,
+  normalizeDshCustomScopeCapabilities,
   normalizeDshCustomScopeRoots,
+  normalizeDshCustomScopeSessionCapabilities,
   parseDshPermissionPreset,
   WORKSPACES_DIR_NAME,
 } from '../../../shared/dshEngine/hostConstants';
@@ -111,6 +117,7 @@ import {
   writeDshCleanShutdownMarker,
 } from '../dshOrphanReaper';
 import { resolveDshBundledGitBinDir } from '../dshRuntime';
+import { readAppLogs } from '../logExportEntries';
 import {
   detectLoopbackBlock,
   type LoopbackBlockCheck,
@@ -579,6 +586,8 @@ export class DshBootstrap {
   };
   private defaultPermissionPreset: DshPermissionPreset;
   private customScopeRoots: string[];
+  private customScopeCapabilities: DshCustomScopeCapabilities;
+  private customScopeSessionCapabilities: Record<string, DshCustomScopeCapabilities>;
   private readonly bridgeWiring: {
     syncDynamicHostTools: () => Promise<Record<string, unknown>>;
     dispose: () => void;
@@ -624,6 +633,24 @@ export class DshBootstrap {
       if (rawRoots) this.customScopeRoots = normalizeDshCustomScopeRoots(JSON.parse(rawRoots));
     } catch {
       this.customScopeRoots = [];
+    }
+    this.customScopeCapabilities = { ...DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES };
+    this.customScopeSessionCapabilities = {};
+    try {
+      const rawCapabilities = this.kvStorage.get(DSH_CUSTOM_SCOPE_CAPABILITIES_KV_KEY);
+      if (rawCapabilities) {
+        this.customScopeCapabilities = normalizeDshCustomScopeCapabilities(JSON.parse(rawCapabilities));
+      }
+    } catch {
+      this.customScopeCapabilities = { ...DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES };
+    }
+    try {
+      const rawSessionCapabilities = this.kvStorage.get(DSH_CUSTOM_SCOPE_SESSION_CAPABILITIES_KV_KEY);
+      if (rawSessionCapabilities) {
+        this.customScopeSessionCapabilities = normalizeDshCustomScopeSessionCapabilities(JSON.parse(rawSessionCapabilities));
+      }
+    } catch {
+      this.customScopeSessionCapabilities = {};
     }
     this.cleanShutdownMarkerPath = path.join(
       options.userDataDir,
@@ -929,10 +956,12 @@ export class DshBootstrap {
       resolvePopoScheduleGroup: options.resolvePopoScheduleGroup,
       allowRules: combinedAllowRules,
       toolProviders: options.toolProviders,
+      readAppLogs,
     });
 
     // Seed initial persisted permission preset, custom-scope roots & memory policy into DshHostManager so they replay on boot.
     void this.hostManager.setCustomScopeRoots(this.customScopeRoots).catch((): void => undefined);
+    this.hostManager.setCustomScopeCapabilities(this.customScopeCapabilities, this.customScopeSessionCapabilities);
     void this.hostManager.setPermissionPreset(this.defaultPermissionPreset).catch((): void => undefined);
     if (options.getMemoryEnabled) {
       void this.hostManager
@@ -948,6 +977,7 @@ export class DshBootstrap {
         // the user's custom-scope folders (and default preset) whenever a host
         // becomes ready so grants survive a restart.
         void this.hostManager.setCustomScopeRoots(this.customScopeRoots).catch((): void => undefined);
+        this.hostManager.setCustomScopeCapabilities(this.customScopeCapabilities, this.customScopeSessionCapabilities);
       }
       if (hostStatus.phase === DshHostPhase.Ready && this.lastImInstances) {
         void this.channelsBridge.syncInstances(this.lastImInstances).catch((error) => {
@@ -1128,6 +1158,64 @@ export class DshBootstrap {
       console.warn('[DshBootstrap] Failed to publish custom scope roots to DSH host:', error);
     });
     return [...normalized];
+  }
+
+  /** The global custom-scope capability switches (terminal / schedules / logs). */
+  getCustomScopeCapabilities(): {
+    capabilities: DshCustomScopeCapabilities;
+    sessions: Record<string, DshCustomScopeCapabilities>;
+  } {
+    return {
+      capabilities: { ...this.customScopeCapabilities },
+      sessions: { ...this.customScopeSessionCapabilities },
+    };
+  }
+
+  /**
+   * Replaces the capability switches. Passing a `sessionId` stores an override
+   * for that one session instead of the global default, so a session keeps its
+   * own switches while new sessions fall back to the global values.
+   */
+  setCustomScopeCapabilities(
+    capabilities: unknown,
+    sessionId?: string,
+  ): {
+    capabilities: DshCustomScopeCapabilities;
+    sessions: Record<string, DshCustomScopeCapabilities>;
+  } {
+    const normalized = normalizeDshCustomScopeCapabilities(capabilities);
+    const trimmedSessionId = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (trimmedSessionId) {
+      this.customScopeSessionCapabilities = {
+        ...this.customScopeSessionCapabilities,
+        [trimmedSessionId]: normalized,
+      };
+      this.kvStorage.set(
+        DSH_CUSTOM_SCOPE_SESSION_CAPABILITIES_KV_KEY,
+        JSON.stringify(this.customScopeSessionCapabilities),
+      );
+    } else {
+      this.customScopeCapabilities = normalized;
+      this.kvStorage.set(DSH_CUSTOM_SCOPE_CAPABILITIES_KV_KEY, JSON.stringify(normalized));
+    }
+    this.hostManager.setCustomScopeCapabilities(this.customScopeCapabilities, this.customScopeSessionCapabilities);
+    return this.getCustomScopeCapabilities();
+  }
+
+  /** Drops a session's capability override so it falls back to the global default again. */
+  clearCustomScopeSessionCapabilities(sessionId: string): {
+    capabilities: DshCustomScopeCapabilities;
+    sessions: Record<string, DshCustomScopeCapabilities>;
+  } {
+    const trimmed = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (trimmed && Object.prototype.hasOwnProperty.call(this.customScopeSessionCapabilities, trimmed)) {
+      const next = { ...this.customScopeSessionCapabilities };
+      delete next[trimmed];
+      this.customScopeSessionCapabilities = next;
+      this.kvStorage.set(DSH_CUSTOM_SCOPE_SESSION_CAPABILITIES_KV_KEY, JSON.stringify(next));
+      this.hostManager.setCustomScopeCapabilities(this.customScopeCapabilities, this.customScopeSessionCapabilities);
+    }
+    return this.getCustomScopeCapabilities();
   }
 
   private broadcastScheduledTaskEvent(channel: string, payload?: unknown): void {

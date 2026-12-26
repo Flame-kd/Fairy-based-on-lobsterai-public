@@ -12,7 +12,8 @@ vi.mock('../logger', () => ({ getRecentMainLogEntries: vi.fn(() => []) }));
 vi.mock('../computerUse/computerUseLogs', () => ({ getRecentComputerUseLogEntries: vi.fn(() => []) }));
 vi.mock('./coworkLogger', () => ({ getCoworkLogPath: vi.fn(() => '') }));
 
-import { buildLogExportEntries } from './logExportEntries';
+import { getRecentMainLogEntries } from '../logger';
+import { buildLogExportEntries, readAppLogs } from './logExportEntries';
 
 const tempDirs: string[] = [];
 
@@ -116,5 +117,28 @@ describe('buildLogExportEntries', () => {
       platform: 'win32',
     });
     expect(entries).toEqual([]);
+  });
+});
+
+describe('readAppLogs', () => {
+  test('lists available logs, then returns the requested tail', () => {
+    const root = createTempDir();
+    const mainLogPath = path.join(root, 'main-2026-12-02.log');
+    fs.writeFileSync(mainLogPath, ['line 1', 'line 2', 'line 3', 'line 4'].join('\n'), 'utf8');
+    vi.mocked(getRecentMainLogEntries).mockReturnValue([
+      { archiveName: 'main-2026-12-02.log', filePath: mainLogPath },
+    ]);
+
+    const listing = readAppLogs();
+    expect(listing.available).toEqual(['main-2026-12-02.log']);
+    expect(listing.text).toContain('main-2026-12-02.log');
+    expect(listing.name).toBeUndefined();
+
+    const tail = readAppLogs({ name: 'main-2026-12-02.log', lines: 2 });
+    expect(tail.name).toBe('main-2026-12-02.log');
+    expect(tail.text).toBe('line 3\nline 4');
+
+    expect(() => readAppLogs({ name: 'nope.log' })).toThrow(/未找到日志/);
+    vi.mocked(getRecentMainLogEntries).mockReturnValue([]);
   });
 });

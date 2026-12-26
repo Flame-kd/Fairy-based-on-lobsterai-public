@@ -11,7 +11,7 @@ import {
   shouldApplyPermissionPresetEvent,
 } from '../../services/dshHost';
 import { i18nService } from '../../services/i18n';
-import CustomScopeFoldersDialog from '../cowork/CustomScopeFoldersDialog';
+import CustomScopeFoldersDialog, { type CustomScopeSaveValue } from '../cowork/CustomScopeFoldersDialog';
 import FullAccessConfirmDialog from '../cowork/FullAccessConfirmDialog';
 import {
   getPermissionPresetOption,
@@ -91,13 +91,20 @@ const DefaultPermissionModeSettingRow: React.FC = () => {
     setConfirmFullAccessOpen(false);
   };
 
-  const handleConfirmCustomScope = async (roots: string[]) => {
+  const handleConfirmCustomScope = async ({ roots, capabilities }: CustomScopeSaveValue) => {
     if (savingCustomScope) return;
     setSavingCustomScope(true);
     try {
       const saved = await dshHostService.setCustomScopeRoots(roots);
       if (!saved.ok) {
         console.warn('[DefaultPermissionModeSettingRow] failed to save custom scope folders:', saved.error ?? 'unknown error');
+        return;
+      }
+      // The settings row edits the global default; sessions without their own
+      // override fall back to these switches.
+      const savedCapabilities = await dshHostService.setCustomScopeCapabilities(capabilities);
+      if (!savedCapabilities.ok) {
+        console.warn('[DefaultPermissionModeSettingRow] failed to save custom scope capabilities:', savedCapabilities.error ?? 'unknown error');
         return;
       }
       if (preset !== DshPermissionPreset.CustomScope) {
@@ -145,7 +152,7 @@ const DefaultPermissionModeSettingRow: React.FC = () => {
         isOpen={customScopeOpen}
         saving={savingCustomScope}
         onCancel={() => setCustomScopeOpen(false)}
-        onConfirm={(roots) => { void handleConfirmCustomScope(roots); }}
+        onConfirm={(value) => { void handleConfirmCustomScope(value); }}
       />
     </div>
   );

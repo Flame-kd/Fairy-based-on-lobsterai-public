@@ -10884,6 +10884,12 @@ if (!gotTheLock) {
       if (!accountRuntimeReady || !remoteCredentialsAllowed) throw new Error(t('authAccountChanged'));
       return getDshBootstrap().setCustomScopeRoots(roots);
     },
+    getCustomScopeCapabilities: () => getDshBootstrap().getCustomScopeCapabilities(),
+    setCustomScopeCapabilities: (capabilities, sessionId) => {
+      if (sessionId && (!current() || !canViewCoworkSession(sessionId))) throw new Error(t('authAccountChanged'));
+      return getDshBootstrap().setCustomScopeCapabilities(capabilities, sessionId);
+    },
+    clearCustomScopeSessionCapabilities: sessionId => getDshBootstrap().clearCustomScopeSessionCapabilities(sessionId),
   });
 
   registerMigrationV2Handlers({

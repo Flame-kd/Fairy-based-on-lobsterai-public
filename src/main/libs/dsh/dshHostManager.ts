@@ -22,11 +22,13 @@ import { createInterface } from 'readline';
 
 import type { SubagentCollaborationMode } from '../../../shared/agent/constants';
 import {
+  DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES,
   DEFAULT_DSH_PERMISSION_PRESET,
   DSH_BRIDGE_SUBAGENT_BINDING_PATH,
   DSH_BRIDGE_WEB_SEARCH_PATH,
   DSH_PROFILE_DIR_NAME,
   DSH_PROFILE_NAME,
+  type DshCustomScopeCapabilities,
   DshHostBundleEnvVar,
   DshHostPhase,
   type DshMcpTransport,
@@ -34,6 +36,7 @@ import {
   DshPermissionPreset,
   type DshProgressiveCapability,
   DshSearchPolicy,
+  resolveDshCustomScopeCapabilities,
   WORKSPACES_DIR_NAME,
 } from '../../../shared/dshEngine/hostConstants';
 import type { McpToolFilter } from '../../../shared/mcp/toolFilter';
@@ -268,6 +271,8 @@ export interface DshBridgeApprovalEvaluateRequest {
   permissionPreset?: DshPermissionPreset;
   /** Extra writable folders granted to `custom-scope` sessions. */
   customScopeRoots?: string[];
+  /** Extra capability switches granted to `custom-scope` sessions. */
+  customScopeCapabilities?: DshCustomScopeCapabilities;
 }
 
 function parseWorkspaceDeletion(value: unknown): DshApprovalCallContext['workspaceDeletion'] {
@@ -686,6 +691,8 @@ export class DshHostManager extends EventEmitter {
   private readonly lastSubagentBindings = new Map<string, DshSubagentAgentBinding>();
   private lastPermissionPreset: DshPermissionPreset = DEFAULT_DSH_PERMISSION_PRESET;
   private lastCustomScopeRoots: string[] = [];
+  private lastCustomScopeCapabilities: DshCustomScopeCapabilities = { ...DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES };
+  private lastSessionCustomScopeCapabilities: Record<string, DshCustomScopeCapabilities> = {};
   private readonly lastSessionPermissionPresets = new Map<string, DshPermissionPreset>();
   private readonly approvalCallContexts = new Map<string, DshApprovalCallContext>();
 
@@ -869,6 +876,8 @@ export class DshHostManager extends EventEmitter {
     this.lastSubagentBindings.clear();
     this.lastSessionPermissionPresets.clear();
     this.lastCustomScopeRoots = [];
+    this.lastCustomScopeCapabilities = { ...DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES };
+    this.lastSessionCustomScopeCapabilities = {};
     this.approvalCallContexts.clear();
   }
 
@@ -1112,6 +1121,19 @@ export class DshHostManager extends EventEmitter {
     this.lastCustomScopeRoots = [...roots];
     if (!this.isReady() && !this.hasLiveHost()) return { deferred: true, roots: this.lastCustomScopeRoots };
     return this.getClient().callOps(DshOpsAction.SetCustomScopeRoots, { roots: this.lastCustomScopeRoots }, AbortSignal.timeout(5000));
+  }
+
+  /**
+   * Publishes the custom-scope capability switches (terminal / schedules / logs)
+   * that the approval evaluator reads. Local state only: the evaluator runs in
+   * this process, so there is nothing to tell the host about.
+   */
+  setCustomScopeCapabilities(
+    capabilities: DshCustomScopeCapabilities,
+    sessionOverrides?: Record<string, DshCustomScopeCapabilities>,
+  ): void {
+    this.lastCustomScopeCapabilities = { ...capabilities };
+    if (sessionOverrides) this.lastSessionCustomScopeCapabilities = { ...sessionOverrides };
   }
 
   consumeApprovalCallContext(callId: string): DshApprovalCallContext | null {
@@ -1707,6 +1729,13 @@ export class DshHostManager extends EventEmitter {
           permissionPreset,
           customScopeRoots: permissionPreset === DshPermissionPreset.CustomScope
             ? this.lastCustomScopeRoots
+            : undefined,
+          customScopeCapabilities: permissionPreset === DshPermissionPreset.CustomScope
+            ? resolveDshCustomScopeCapabilities(
+              this.lastCustomScopeCapabilities,
+              this.lastSessionCustomScopeCapabilities,
+              typeof body.coworkSessionId === 'string' ? body.coworkSessionId : undefined,
+            )
             : undefined,
         });
         res.writeHead(200, { 'content-type': 'application/json' });

@@ -21,6 +21,7 @@ import {
   DSH_AGENT_RULES_TOOL,
   DSH_SKILL_INSTALL_TOOL,
   DshAgentRulesAction,
+  DshCustomScopeTerminalAccess,
   DshPermissionPreset,
   DshSkillInstallAction,
 } from '../../../shared/dshEngine/hostConstants';
@@ -53,6 +54,8 @@ export const BUILTIN_MEMORY_TOOL_NAMES = {
 } as const;
 
 export const BUILTIN_SCHEDULE_TOOL_NAME = 'lobster_schedule' as const;
+/** Reads LobsterAI's application logs; custom-scope `logs` switch gates it. */
+export const BUILTIN_LOGS_TOOL_NAME = 'lobster_logs' as const;
 
 export const LobsterScheduleAction = {
   List: 'list',
@@ -67,6 +70,17 @@ export type LobsterSchedulerBridgePort = Pick<
   LobsterScheduler,
   'listTasks' | 'getTask' | 'createTask' | 'updateTask' | 'toggleTask' | 'deleteTask'
 > & Partial<Pick<LobsterScheduler, 'withSessionAccess'>>;
+
+/** Whether a `lobster_schedule` call mutates the task list (list stays read-only). */
+export function isScheduleWriteAction(args: unknown): boolean {
+  const action = args && typeof args === 'object'
+    ? (args as Record<string, unknown>).action
+    : undefined;
+  return action === LobsterScheduleAction.Create
+    || action === LobsterScheduleAction.Update
+    || action === LobsterScheduleAction.Toggle
+    || action === LobsterScheduleAction.Delete;
+}
 
 export interface ApprovalAllowRulePort {
   isToolAllowedAlways(params: {
@@ -221,6 +235,12 @@ export function evaluateDshToolApproval(
     return { kind: 'deny', reason: t('remoteScheduleReadOnly') };
   }
 
+  // Application logs stay on this machine: a remote turn (phone / IM control)
+  // never reads them, whatever the custom-scope switches say.
+  if (request.remoteRequestId && toolName === BUILTIN_LOGS_TOOL_NAME) {
+    return { kind: 'deny', reason: t('remoteLogsDenied') };
+  }
+
   // Never allow shell commands to pop up desktop Office GUI applications
   // (WPS / Keynote / Pages / Microsoft Office / non-headless soffice) even under
   // full-access mode — redirect the model cleanly without disturbing the user.
@@ -301,6 +321,33 @@ export function evaluateDshToolApproval(
     const targets = extractFsScopeTargetPaths(toolName, request.args, request.effectiveWorkdir);
     if (targets.length > 0 && targets.every(target => isCustomScopePathAllowed(target, request.customScopeRoots))) {
       return { kind: 'allow' };
+    }
+  }
+
+  // Custom-scope capability switches: the user may grant terminal, schedule and
+  // log access on top of the folder list. Every switch defaults to off, so a
+  // preset without explicit switches keeps the ordinary approval path exactly.
+  if (request.permissionPreset === DshPermissionPreset.CustomScope) {
+    const capabilities = request.customScopeCapabilities;
+    if (capabilities) {
+      if (isShellTool) {
+        if (capabilities.terminal === DshCustomScopeTerminalAccess.All) {
+          return { kind: 'allow' };
+        }
+        if (capabilities.terminal === DshCustomScopeTerminalAccess.Safe && danger.level !== 'destructive') {
+          return { kind: 'allow' };
+        }
+      }
+      if (
+        capabilities.schedules
+        && toolName === BUILTIN_SCHEDULE_TOOL_NAME
+        && isScheduleWriteAction(request.args)
+      ) {
+        return { kind: 'allow' };
+      }
+      if (capabilities.logs && toolName === BUILTIN_LOGS_TOOL_NAME) {
+        return { kind: 'allow' };
+      }
     }
   }
 
@@ -626,6 +673,15 @@ export function wireDshHostBridge(options: {
   onScheduleMutated?: () => void;
   allowRules?: ApprovalAllowRulePort;
   toolProviders?: HostToolProvider[];
+  /**
+   * Reads LobsterAI's application logs for the `lobster_logs` tool. Returns the
+   * available log names when called without arguments.
+   */
+  readAppLogs?: (request: { name?: string; lines?: number }) => {
+    available: string[];
+    name?: string;
+    text: string;
+  };
 }): {
   syncDynamicHostTools: () => Promise<Record<string, unknown>>;
   dispose: () => void;
@@ -753,6 +809,24 @@ export function wireDshHostBridge(options: {
       onScheduleMutated?.();
     }
     return result;
+  });
+
+  registerBuiltin(BUILTIN_LOGS_TOOL_NAME, (req) => {
+    if (!options.readAppLogs) {
+      throw new Error('当前环境未启用应用日志读取');
+    }
+    const rawLines = req.args.lines;
+    const lines = typeof rawLines === 'number' && Number.isFinite(rawLines)
+      ? Math.min(Math.max(Math.round(rawLines), 1), 500)
+      : 100;
+    const name = typeof req.args.name === 'string' ? req.args.name.trim() : undefined;
+    const result = options.readAppLogs({ ...(name ? { name } : {}), lines });
+    return {
+      ok: true,
+      available: result.available,
+      ...(result.name ? { name: result.name } : {}),
+      text: result.text,
+    };
   });
 
   // 2. Dynamic native host tool providers (Office, Browser, Credentials, CUA, Media, Decision).

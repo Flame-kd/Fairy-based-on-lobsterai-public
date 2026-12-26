@@ -1,9 +1,22 @@
 import { FolderIcon, PlusIcon, ShieldCheckIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import React, { useEffect, useId, useState } from 'react';
 
+import {
+  DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES,
+  type DshCustomScopeCapabilities,
+  DshCustomScopeTerminalAccess,
+} from '../../../shared/dshEngine/hostConstants';
 import { dshHostService } from '../../services/dshHost';
 import { i18nService } from '../../services/i18n';
 import Modal from '../common/Modal';
+
+/** What the dialog hands back when the user saves. */
+export interface CustomScopeSaveValue {
+  roots: string[];
+  capabilities: DshCustomScopeCapabilities;
+  /** When set, the capabilities are stored for this session only. */
+  sessionOnly: boolean;
+}
 
 interface CustomScopeFoldersDialogProps {
   isOpen: boolean;
@@ -14,8 +27,10 @@ interface CustomScopeFoldersDialogProps {
    * they are already working in. It stays a normal entry they can remove.
    */
   workspaceDirectory?: string;
+  /** Enables the "this session only" switch when present. */
+  sessionId?: string;
   onCancel: () => void;
-  onConfirm: (roots: string[]) => void;
+  onConfirm: (value: CustomScopeSaveValue) => void;
 }
 
 /**
@@ -30,17 +45,29 @@ export function withWorkspaceRoot(loaded: string[], workspaceDirectory?: string)
   return present ? loaded : [workspace, ...loaded];
 }
 
+const TERMINAL_OPTIONS = [
+  { value: DshCustomScopeTerminalAccess.Off, labelKey: 'coworkCustomScopeTerminalOff' },
+  { value: DshCustomScopeTerminalAccess.Safe, labelKey: 'coworkCustomScopeTerminalSafe' },
+  { value: DshCustomScopeTerminalAccess.All, labelKey: 'coworkCustomScopeTerminalAll' },
+] as const;
+
 /** Picks the folders that the custom permission scope may freely edit. */
 const CustomScopeFoldersDialog: React.FC<CustomScopeFoldersDialogProps> = ({
   isOpen,
   saving = false,
   workspaceDirectory,
+  sessionId,
   onCancel,
   onConfirm,
 }) => {
   const titleId = useId();
   const descriptionId = useId();
   const [roots, setRoots] = useState<string[]>([]);
+  const [capabilities, setCapabilities] = useState<DshCustomScopeCapabilities>({
+    ...DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES,
+  });
+  const [sessionOnly, setSessionOnly] = useState(Boolean(sessionId));
+  const [hasSessionOverride, setHasSessionOverride] = useState(false);
   const [loading, setLoading] = useState(false);
   const [picking, setPicking] = useState(false);
 
@@ -48,15 +75,24 @@ const CustomScopeFoldersDialog: React.FC<CustomScopeFoldersDialogProps> = ({
     if (!isOpen) return;
     let active = true;
     setLoading(true);
-    void dshHostService.getCustomScopeRoots().then((loaded) => {
+    void Promise.all([
+      dshHostService.getCustomScopeRoots(),
+      dshHostService.getCustomScopeCapabilities(),
+    ]).then(([loadedRoots, loadedCapabilities]) => {
       if (!active) return;
-      setRoots(withWorkspaceRoot(loaded, workspaceDirectory));
+      setRoots(withWorkspaceRoot(loadedRoots, workspaceDirectory));
+      const sessionOverride = sessionId ? loadedCapabilities.sessions[sessionId] : undefined;
+      setCapabilities({ ...(sessionOverride ?? loadedCapabilities.capabilities) });
+      setHasSessionOverride(Boolean(sessionOverride));
+      // A session edits its own switches by default; unticking saves the
+      // global default that new sessions inherit.
+      setSessionOnly(Boolean(sessionId));
       setLoading(false);
     });
     return () => {
       active = false;
     };
-  }, [isOpen, workspaceDirectory]);
+  }, [isOpen, workspaceDirectory, sessionId]);
 
   const handleAdd = async () => {
     if (picking || saving) return;
@@ -78,6 +114,10 @@ const CustomScopeFoldersDialog: React.FC<CustomScopeFoldersDialogProps> = ({
 
   const handleRemove = (target: string) => {
     setRoots((current) => current.filter((root) => root !== target));
+  };
+
+  const patchCapabilities = (patch: Partial<DshCustomScopeCapabilities>) => {
+    setCapabilities((current) => ({ ...current, ...patch }));
   };
 
   const canConfirm = !loading && !saving && roots.length > 0;
@@ -160,6 +200,94 @@ const CustomScopeFoldersDialog: React.FC<CustomScopeFoldersDialogProps> = ({
             <PlusIcon className="h-3.5 w-3.5" aria-hidden={true} />
             {i18nService.t('coworkCustomScopeAddFolder')}
           </button>
+
+          <div className="space-y-3 rounded-xl border border-border/70 bg-surface-raised/60 px-3.5 py-3">
+            <p className="text-xs font-semibold text-foreground">
+              {i18nService.t('coworkCustomScopeCapabilitiesTitle')}
+            </p>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor={`${titleId}-terminal`}
+                className="block text-xs font-medium text-foreground"
+              >
+                {i18nService.t('coworkCustomScopeTerminalLabel')}
+              </label>
+              <select
+                id={`${titleId}-terminal`}
+                value={capabilities.terminal}
+                onChange={(event) => patchCapabilities({
+                  terminal: event.target.value as DshCustomScopeCapabilities['terminal'],
+                })}
+                disabled={saving}
+                className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {TERMINAL_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {i18nService.t(option.labelKey)}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[11px] leading-relaxed text-secondary/85">
+                {i18nService.t('coworkCustomScopeTerminalHint')}
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <label className="flex items-center gap-2 text-xs text-foreground">
+                <input
+                  type="checkbox"
+                  checked={capabilities.schedules}
+                  onChange={(event) => patchCapabilities({ schedules: event.target.checked })}
+                  disabled={saving}
+                  className="h-3.5 w-3.5 shrink-0"
+                />
+                {i18nService.t('coworkCustomScopeSchedulesLabel')}
+              </label>
+              <p className="text-[11px] leading-relaxed text-secondary/85">
+                {i18nService.t('coworkCustomScopeSchedulesHint')}
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <label className="flex items-center gap-2 text-xs text-foreground">
+                <input
+                  type="checkbox"
+                  checked={capabilities.logs}
+                  onChange={(event) => patchCapabilities({ logs: event.target.checked })}
+                  disabled={saving}
+                  className="h-3.5 w-3.5 shrink-0"
+                />
+                {i18nService.t('coworkCustomScopeLogsLabel')}
+              </label>
+              <p className="text-[11px] leading-relaxed text-secondary/85">
+                {i18nService.t('coworkCustomScopeLogsHint')}
+              </p>
+            </div>
+          </div>
+
+          {sessionId && (
+            <div className="space-y-1">
+              <label className="flex items-center gap-2 text-xs text-foreground">
+                <input
+                  type="checkbox"
+                  checked={sessionOnly}
+                  onChange={(event) => setSessionOnly(event.target.checked)}
+                  disabled={saving}
+                  className="h-3.5 w-3.5 shrink-0"
+                />
+                {i18nService.t('coworkCustomScopeSessionOnly')}
+              </label>
+              <p className="text-[11px] leading-relaxed text-secondary/85">
+                {i18nService.t('coworkCustomScopeSessionOnlyHint')}
+              </p>
+              {hasSessionOverride && (
+                <p className="text-[11px] leading-relaxed text-secondary">
+                  {i18nService.t('coworkCustomScopeSessionOverrideNote')}
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center justify-end gap-2.5 px-6 pb-5 pt-0.5">
@@ -174,7 +302,7 @@ const CustomScopeFoldersDialog: React.FC<CustomScopeFoldersDialogProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => { if (canConfirm) onConfirm(roots); }}
+            onClick={() => { if (canConfirm) onConfirm({ roots, capabilities, sessionOnly }); }}
             disabled={!canConfirm}
             className="rounded-xl bg-action px-4 py-2 text-sm font-medium text-action-foreground transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50"
           >

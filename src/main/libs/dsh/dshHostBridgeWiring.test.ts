@@ -21,6 +21,7 @@ import { type DecisionModelConfig, DEFAULT_DECISION_MODEL_CONFIG } from '../deci
 import { createDshDecisionToolProvider } from './dshDecisionTool';
 import {
   buildApprovalScopeKey,
+  BUILTIN_LOGS_TOOL_NAME,
   BUILTIN_MEMORY_TOOL_NAMES,
   BUILTIN_SCHEDULE_TOOL_NAME,
   evaluateDshToolApproval,
@@ -866,4 +867,132 @@ describe('wireDshHostBridge', () => {
 
     wired.dispose();
   });
+});
+
+describe('custom scope capability switches', () => {
+  const base = {
+    agentId: 'main',
+    permissionPreset: DshPermissionPreset.CustomScope,
+    customScopeRoots: ['E:\\projects\\alpha'],
+  };
+  const shellReq = (command: string) => ({
+    ...base,
+    toolName: 'pwsh',
+    args: { command },
+    pwshArgumentsAttested: true,
+  });
+
+  test('terminal off keeps ordinary shell commands on the approval path', () => {
+    expect(evaluateDshToolApproval({
+      ...shellReq('git status'),
+      customScopeCapabilities: { terminal: 'off', schedules: false, logs: false },
+    }).kind).not.toBe('allow');
+  });
+
+  test('terminal safe allows ordinary commands and still stops destructive ones', () => {
+    const capabilities = { terminal: 'safe', schedules: false, logs: false } as const;
+    expect(evaluateDshToolApproval({ ...shellReq('git status'), customScopeCapabilities: { ...capabilities } }))
+      .toEqual({ kind: 'allow' });
+    expect(evaluateDshToolApproval({
+      ...shellReq('rm -rf C:\\outside\\x'),
+      customScopeCapabilities: { ...capabilities },
+    }).kind).toBe('ask');
+  });
+
+  test('terminal all allows every shell command', () => {
+    expect(evaluateDshToolApproval({
+      ...shellReq('rm -rf C:\\outside\\x'),
+      customScopeCapabilities: { terminal: 'all', schedules: false, logs: false },
+    })).toEqual({ kind: 'allow' });
+  });
+
+  test('terminal switches do not leak past custom scope', () => {
+    expect(evaluateDshToolApproval({
+      ...shellReq('git status'),
+      permissionPreset: DshPermissionPreset.WorkspaceWrite,
+      customScopeCapabilities: { terminal: 'all', schedules: true, logs: true },
+    }).kind).not.toBe('allow');
+  });
+
+  test('schedules switch waves through schedule writes only when enabled', () => {
+    const create = { ...base, toolName: BUILTIN_SCHEDULE_TOOL_NAME, args: { action: LobsterScheduleAction.Create } };
+    expect(evaluateDshToolApproval({
+      ...create,
+      customScopeCapabilities: { terminal: 'off', schedules: false, logs: false },
+    }).kind).not.toBe('allow');
+    expect(evaluateDshToolApproval({
+      ...create,
+      customScopeCapabilities: { terminal: 'off', schedules: true, logs: false },
+    })).toEqual({ kind: 'allow' });
+    // Listing is read-only and never gated by the switch.
+    expect(evaluateDshToolApproval({
+      ...base,
+      toolName: BUILTIN_SCHEDULE_TOOL_NAME,
+      args: { action: LobsterScheduleAction.List },
+      customScopeCapabilities: { terminal: 'off', schedules: false, logs: false },
+    }).kind).not.toBe('deny');
+  });
+
+  test('logs switch waves through the log tool only when enabled', () => {
+    const request = { ...base, toolName: 'lobster_logs', args: { name: 'cowork.log' } };
+    expect(evaluateDshToolApproval({
+      ...request,
+      customScopeCapabilities: { terminal: 'off', schedules: false, logs: false },
+    }).kind).not.toBe('allow');
+    expect(evaluateDshToolApproval({
+      ...request,
+      customScopeCapabilities: { terminal: 'off', schedules: false, logs: true },
+    })).toEqual({ kind: 'allow' });
+  });
+
+  test('a remote turn never reads application logs, even with the switch on', () => {
+    const decision = evaluateDshToolApproval({
+      ...base,
+      toolName: 'lobster_logs',
+      args: { name: 'cowork.log' },
+      remoteRequestId: 'phone-request',
+      customScopeCapabilities: { terminal: 'off', schedules: false, logs: true },
+    });
+    expect(decision.kind).toBe('deny');
+  });
+});
+
+test('lobster_logs delegates to the injected log reader and bounds the line count', async () => {
+  const handlers = new Map<string, DshBridgeToolHandler>();
+  const readAppLogs = vi.fn((request: { name?: string; lines?: number }) => ({
+    available: ['cowork.log'],
+    name: request.name,
+    text: 'tail',
+  }));
+  const wired = wireDshHostBridge({
+    hostManager: {
+      registerBridgeToolHandler: (name, fn) => {
+        handlers.set(name, fn);
+        return () => handlers.delete(name);
+      },
+      setFallbackBridgeToolHandler: () => undefined,
+      setApprovalEvaluator: () => undefined,
+      syncHostTools: vi.fn(async () => ({ ok: true })),
+    },
+    memoryService: new LobsterMemoryService(fs.mkdtempSync(path.join(os.tmpdir(), 'lobsterai-bridge-logs-'))),
+    readAppLogs,
+  });
+
+  const logsHandler = handlers.get(BUILTIN_LOGS_TOOL_NAME);
+  expect(logsHandler).toBeDefined();
+
+  const result = await logsHandler!({
+    toolName: BUILTIN_LOGS_TOOL_NAME,
+    agentId: 'main',
+    args: { name: 'cowork.log', lines: 9999 },
+  }) as { ok: boolean; available: string[]; name?: string; text: string };
+  expect(result.ok).toBe(true);
+  expect(result.available).toEqual(['cowork.log']);
+  expect(result.name).toBe('cowork.log');
+  expect(readAppLogs).toHaveBeenCalledWith({ name: 'cowork.log', lines: 500 });
+
+  await logsHandler!({ toolName: BUILTIN_LOGS_TOOL_NAME, agentId: 'main', args: {} });
+  expect(readAppLogs).toHaveBeenLastCalledWith({ lines: 100 });
+
+  wired.dispose();
 });
