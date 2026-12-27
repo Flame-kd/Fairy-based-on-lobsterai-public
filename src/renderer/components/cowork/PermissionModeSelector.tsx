@@ -6,23 +6,27 @@ import {
   ShieldCheckIcon,
   ShieldExclamationIcon,
 } from '@heroicons/react/24/outline';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import {
+  DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES,
   DEFAULT_DSH_PERMISSION_PRESET,
+  type DshCustomScopeCapabilities,
   DshPermissionPreset,
 } from '../../../shared/dshEngine/hostConstants';
 import {
+  DSH_CUSTOM_SCOPE_CHANGED_EVENT,
   DSH_PERMISSION_PRESET_CHANGED_EVENT,
   dshHostService,
   type DshPermissionPresetChangedDetail,
   shouldApplyPermissionPresetEvent,
 } from '../../services/dshHost';
 import { i18nService } from '../../services/i18n';
-import CustomScopeFoldersDialog, { type CustomScopeSaveValue } from './CustomScopeFoldersDialog';
+import CustomScopeFoldersDialog, { type CustomScopeSaveValue, withWorkspaceRoot } from './CustomScopeFoldersDialog';
 import FullAccessConfirmDialog from './FullAccessConfirmDialog';
 import {
+  formatCustomScopeSummary,
   getPermissionPresetOption,
   PERMISSION_PRESET_OPTIONS,
   requiresPermissionPresetConfirmation,
@@ -50,11 +54,18 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
   disabled = false,
 }) => {
   const [preset, setPreset] = useState<DshPermissionPreset>(DEFAULT_DSH_PERMISSION_PRESET);
+  const [defaultPreset, setDefaultPreset] = useState<DshPermissionPreset>(DEFAULT_DSH_PERMISSION_PRESET);
+  const [hasPendingScope, setHasPendingScope] = useState(false);
+  const [customScopeSummary, setCustomScopeSummary] = useState<{
+    folderCount: number;
+    capabilities: DshCustomScopeCapabilities;
+  } | null>(null);
   const [open, setOpen] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [confirmFullAccessOpen, setConfirmFullAccessOpen] = useState(false);
   const [customScopeOpen, setCustomScopeOpen] = useState(false);
   const [savingCustomScope, setSavingCustomScope] = useState(false);
+  const [customScopeError, setCustomScopeError] = useState<string | null>(null);
   const [menuPos, setMenuPos] = useState<{ left: number; bottom: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -63,48 +74,91 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
     ? sessionId.trim()
     : undefined;
 
+  const refreshSelectorState = useCallback(async () => {
+    const res = await dshHostService.getPermissionPreset(normalizedSessionId);
+    const resolvedDefault = res.defaultPreset ?? res.preset;
+    setDefaultPreset(resolvedDefault);
+
+    if (!normalizedSessionId) {
+      const [staged, globalRoots, globalCapabilities] = await Promise.all([
+        dshHostService.getPendingSessionScope(),
+        dshHostService.getCustomScopeRoots(),
+        dshHostService.getCustomScopeCapabilities(),
+      ]);
+      const stagedPreset = staged?.preset;
+      const effectiveRoots = withWorkspaceRoot(staged?.roots ?? globalRoots, workspaceDirectory);
+      const effectiveCaps = staged?.capabilities ?? globalCapabilities.capabilities;
+      setHasPendingScope(Boolean(stagedPreset));
+      setPreset(stagedPreset ?? res.preset);
+      setCustomScopeSummary({
+        folderCount: effectiveRoots.length,
+        capabilities: effectiveCaps,
+      });
+      return;
+    }
+
+    setHasPendingScope(false);
+    setPreset(res.preset);
+    const [sessionRoots, allCapabilities] = await Promise.all([
+      dshHostService.getCustomScopeRoots(normalizedSessionId),
+      dshHostService.getCustomScopeCapabilities(),
+    ]);
+    const effectiveRoots = withWorkspaceRoot(sessionRoots, workspaceDirectory);
+    const effectiveCaps = allCapabilities.sessions[normalizedSessionId]
+      ?? allCapabilities.capabilities
+      ?? DEFAULT_DSH_CUSTOM_SCOPE_CAPABILITIES;
+    setCustomScopeSummary({
+      folderCount: effectiveRoots.length,
+      capabilities: effectiveCaps,
+    });
+  }, [normalizedSessionId, workspaceDirectory]);
+
   useEffect(() => {
     setConfirmFullAccessOpen(false);
     let active = true;
-    void (async () => {
-      const res = await dshHostService.getPermissionPreset(normalizedSessionId);
-      if (!active) return;
-      // On the home composer a staged scope for the next new conversation is
-      // what that conversation will actually use, so show it.
-      if (!normalizedSessionId) {
-        const staged = await dshHostService.getPendingSessionScope();
-        if (!active) return;
-        if (staged?.preset) {
-          setPreset(staged.preset);
-          return;
-        }
-      }
-      setPreset(res.preset);
-    })();
+    void refreshSelectorState().catch(() => {
+      if (active) setHasPendingScope(false);
+    });
     return () => {
       active = false;
     };
-  }, [normalizedSessionId]);
+  }, [refreshSelectorState]);
 
   useEffect(() => {
     let active = true;
     const handlePresetChanged = (event: Event) => {
       const detail = (event as CustomEvent<DshPermissionPresetChangedDetail>).detail;
+      if (!normalizedSessionId) {
+        if (detail?.defaultPreset ?? (!detail?.sessionId ? detail?.preset : undefined)) {
+          setDefaultPreset(detail?.defaultPreset ?? detail?.preset ?? DEFAULT_DSH_PERMISSION_PRESET);
+        }
+        if (active) {
+          void refreshSelectorState();
+        }
+        return;
+      }
       const reaction = shouldApplyPermissionPresetEvent(normalizedSessionId, detail);
       if (reaction.apply && reaction.nextPreset) {
         setPreset(reaction.nextPreset);
-      } else if (reaction.refetch && normalizedSessionId) {
+      } else if (reaction.refetch) {
         void dshHostService.getPermissionPreset(normalizedSessionId).then((res) => {
           if (active) setPreset(res.preset);
         });
       }
     };
+    const handleCustomScopeChanged = () => {
+      if (active) {
+        void refreshSelectorState();
+      }
+    };
     window.addEventListener(DSH_PERMISSION_PRESET_CHANGED_EVENT, handlePresetChanged);
+    window.addEventListener(DSH_CUSTOM_SCOPE_CHANGED_EVENT, handleCustomScopeChanged);
     return () => {
       active = false;
       window.removeEventListener(DSH_PERMISSION_PRESET_CHANGED_EVENT, handlePresetChanged);
+      window.removeEventListener(DSH_CUSTOM_SCOPE_CHANGED_EVENT, handleCustomScopeChanged);
     };
-  }, [normalizedSessionId]);
+  }, [normalizedSessionId, refreshSelectorState]);
 
   useEffect(() => {
     if (!open) return;
@@ -150,14 +204,25 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
   const CurrentIcon = PRESET_ICONS[currentOption.value];
 
   const applyPreset = async (nextPreset: DshPermissionPreset) => {
-    if (nextPreset === preset || updating) return;
+    if (updating) return;
+    if (nextPreset === preset && !(!normalizedSessionId && hasPendingScope)) return;
     setUpdating(true);
     try {
+      if (!normalizedSessionId) {
+        // Switching away from a staged one-time scope clears it so it cannot
+        // override the next new conversation silently.
+        await dshHostService.setPendingSessionScope(null);
+        setHasPendingScope(false);
+      }
       // Scope changes to the active session when inside a conversation; only
       // update the global default preset when on the home / new-session composer.
       const res = await dshHostService.setPermissionPreset(nextPreset, normalizedSessionId);
       if (res.ok) {
-        setPreset(res.preset ?? nextPreset);
+        const applied = res.preset ?? nextPreset;
+        setPreset(applied);
+        if (!normalizedSessionId) {
+          setDefaultPreset(res.defaultPreset ?? applied);
+        }
       }
     } finally {
       setUpdating(false);
@@ -169,10 +234,11 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
     if (updating) return;
     if (nextPreset === DshPermissionPreset.CustomScope) {
       // Always open the folder editor; confirming saves the folders and enables the mode.
+      setCustomScopeError(null);
       setCustomScopeOpen(true);
       return;
     }
-    if (nextPreset === preset) return;
+    if (nextPreset === preset && !(!normalizedSessionId && hasPendingScope)) return;
     if (requiresPermissionPresetConfirmation(preset, nextPreset)) {
       setConfirmFullAccessOpen(true);
       return;
@@ -188,17 +254,18 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
   const handleConfirmCustomScope = async ({ roots, capabilities, applyToDefault }: CustomScopeSaveValue) => {
     if (savingCustomScope) return;
     setSavingCustomScope(true);
+    setCustomScopeError(null);
     try {
       if (normalizedSessionId) {
         // Inside a conversation the settings always belong to this session.
         const saved = await dshHostService.setCustomScopeRoots(roots, normalizedSessionId);
         if (!saved.ok) {
-          console.warn('[PermissionModeSelector] failed to save custom scope folders:', saved.error ?? 'unknown error');
+          setCustomScopeError(saved.error || i18nService.t('coworkCustomScopeSaveFailed'));
           return;
         }
         const savedCapabilities = await dshHostService.setCustomScopeCapabilities(capabilities, normalizedSessionId);
         if (!savedCapabilities.ok) {
-          console.warn('[PermissionModeSelector] failed to save custom scope capabilities:', savedCapabilities.error ?? 'unknown error');
+          setCustomScopeError(savedCapabilities.error || i18nService.t('coworkCustomScopeSaveFailed'));
           return;
         }
         if (preset !== DshPermissionPreset.CustomScope) {
@@ -206,7 +273,10 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
             DshPermissionPreset.CustomScope,
             normalizedSessionId,
           );
-          if (!res.ok) return;
+          if (!res.ok) {
+            setCustomScopeError(res.error || i18nService.t('coworkCustomScopeSaveFailed'));
+            return;
+          }
           setPreset(res.preset ?? DshPermissionPreset.CustomScope);
         }
         setCustomScopeOpen(false);
@@ -216,15 +286,28 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
         // Home composer with "apply to default" ticked: write the global default.
         const saved = await dshHostService.setCustomScopeRoots(roots);
         if (!saved.ok) {
-          console.warn('[PermissionModeSelector] failed to save custom scope folders:', saved.error ?? 'unknown error');
+          setCustomScopeError(saved.error || i18nService.t('coworkCustomScopeSaveFailed'));
           return;
         }
         const savedCapabilities = await dshHostService.setCustomScopeCapabilities(capabilities);
         if (!savedCapabilities.ok) {
-          console.warn('[PermissionModeSelector] failed to save custom scope capabilities:', savedCapabilities.error ?? 'unknown error');
+          setCustomScopeError(savedCapabilities.error || i18nService.t('coworkCustomScopeSaveFailed'));
           return;
         }
         await dshHostService.setPendingSessionScope(null);
+        setHasPendingScope(false);
+        if (defaultPreset !== DshPermissionPreset.CustomScope) {
+          const res = await dshHostService.setPermissionPreset(DshPermissionPreset.CustomScope);
+          if (!res.ok) {
+            setCustomScopeError(res.error || i18nService.t('coworkCustomScopeSaveFailed'));
+            return;
+          }
+          const applied = res.preset ?? DshPermissionPreset.CustomScope;
+          setDefaultPreset(res.defaultPreset ?? applied);
+          setPreset(applied);
+        } else {
+          setPreset(DshPermissionPreset.CustomScope);
+        }
       } else {
         // Home composer without "apply to default": stage for the next new
         // conversation only; the global default stays untouched.
@@ -234,26 +317,25 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
           capabilities,
         });
         if (!staged) {
-          console.warn('[PermissionModeSelector] failed to stage the next session scope');
+          setCustomScopeError(i18nService.t('coworkCustomScopeSaveFailed'));
           return;
         }
-      }
-      if (preset !== DshPermissionPreset.CustomScope) {
-        // Nothing to change globally when staging; the next session picks up
-        // the preset through the staged scope instead.
-        if (applyToDefault) {
-          const res = await dshHostService.setPermissionPreset(DshPermissionPreset.CustomScope);
-          if (!res.ok) return;
-          setPreset(res.preset ?? DshPermissionPreset.CustomScope);
-        } else {
-          setPreset(DshPermissionPreset.CustomScope);
-        }
+        setHasPendingScope(true);
+        setPreset(DshPermissionPreset.CustomScope);
       }
       setCustomScopeOpen(false);
     } finally {
       setSavingCustomScope(false);
     }
   };
+
+  const customScopeMenuSummary = customScopeSummary
+    ? formatCustomScopeSummary(
+        customScopeSummary.folderCount,
+        customScopeSummary.capabilities,
+        (key) => i18nService.t(key),
+      )
+    : '';
 
   return (
     <div className="relative shrink-0">
@@ -271,7 +353,9 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
         }`}
         aria-label={`${i18nService.t('coworkPermissionModeLabel')}: ${i18nService.t(currentOption.labelKey)}`}
         aria-expanded={open}
-        title={`${i18nService.t('coworkPermissionModeLabel')}: ${i18nService.t(currentOption.labelKey)}`}
+        title={`${i18nService.t('coworkPermissionModeLabel')}: ${i18nService.t(currentOption.labelKey)}${
+          preset === DshPermissionPreset.CustomScope && customScopeMenuSummary ? ` (${customScopeMenuSummary})` : ''
+        }`}
       >
         <CurrentIcon className="h-4 w-4 shrink-0" />
         {!compact && (
@@ -297,6 +381,7 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
           {PERMISSION_PRESET_OPTIONS.map((option) => {
             const OptionIcon = PRESET_ICONS[option.value];
             const selected = option.value === preset;
+            const isCustomScope = option.value === DshPermissionPreset.CustomScope;
             return (
               <button
                 key={option.value}
@@ -313,14 +398,26 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
                 <OptionIcon className={`mt-0.5 h-4 w-4 shrink-0 ${option.accentClass}`} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-foreground">
-                      {i18nService.t(option.labelKey)}
-                    </span>
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="text-xs font-medium text-foreground">
+                        {i18nService.t(option.labelKey)}
+                      </span>
+                      {isCustomScope && selected && !normalizedSessionId && hasPendingScope && (
+                        <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                          {i18nService.t('coworkCustomScopeStagedBadge')}
+                        </span>
+                      )}
+                    </div>
                     {selected && <CheckIcon className="h-3.5 w-3.5 shrink-0 text-primary" />}
                   </div>
                   <p className="mt-0.5 text-[11px] leading-snug text-secondary">
                     {i18nService.t(option.descKey)}
                   </p>
+                  {isCustomScope && selected && customScopeMenuSummary && (
+                    <p className="mt-1 truncate text-[10.5px] font-medium text-primary/90">
+                      {customScopeMenuSummary}
+                    </p>
+                  )}
                 </div>
               </button>
             );
@@ -337,10 +434,15 @@ const PermissionModeSelector: React.FC<PermissionModeSelectorProps> = ({
       <CustomScopeFoldersDialog
         isOpen={customScopeOpen}
         saving={savingCustomScope}
+        error={customScopeError}
         workspaceDirectory={workspaceDirectory}
         sessionId={normalizedSessionId}
-        onCancel={() => setCustomScopeOpen(false)}
+        onCancel={() => {
+          setCustomScopeError(null);
+          setCustomScopeOpen(false);
+        }}
         onConfirm={(value) => { void handleConfirmCustomScope(value); }}
+        onResetToDefault={() => { void refreshSelectorState(); }}
       />
     </div>
   );

@@ -25,6 +25,7 @@ import {
   BUILTIN_MEMORY_TOOL_NAMES,
   BUILTIN_SCHEDULE_TOOL_NAME,
   evaluateDshToolApproval,
+  isPathWithinRoot,
   LobsterScheduleAction,
   wireDshHostBridge,
 } from './dshHostBridgeWiring';
@@ -995,4 +996,11 @@ test('lobster_logs delegates to the injected log reader and bounds the line coun
   expect(readAppLogs).toHaveBeenLastCalledWith({ lines: 100 });
 
   wired.dispose();
+});
+
+test('isPathWithinRoot allows double-dot filenames inside root while blocking parent traversal', () => {
+  const root = path.resolve(os.tmpdir(), 'lobsterai-root-check');
+  expect(isPathWithinRoot(path.join(root, '..env'), root)).toBe(true);
+  expect(isPathWithinRoot(path.join(root, 'sub', '..cache'), root)).toBe(true);
+  expect(isPathWithinRoot(path.resolve(root, '..', 'outside'), root)).toBe(false);
 });

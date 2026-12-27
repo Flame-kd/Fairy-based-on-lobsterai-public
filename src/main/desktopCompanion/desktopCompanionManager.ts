@@ -119,6 +119,7 @@ import { getCompanionSelectionApps } from './selectionApps';
 import { readWindowsNative } from './windowsNative';
 
 const MAX_SNOOZE_TIMER_MS = 24 * 60 * 60_000;
+const PANEL_PREWARM_DELAY_MS = 1_500;
 const MAX_DRAFT_ATTACHMENTS = 20;
 const IMAGE_FILE_PATTERN = /\.(png|jpe?g|webp|gif|bmp|heic)$/i;
 
@@ -229,9 +230,18 @@ export class DesktopCompanionManager {
   private orb: BrowserWindow | null = null;
   /** Pending destroy of the orb after its tear-out transition. */
   private orbHideTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Set while a shortcut asks for the orb to stay on screen despite the main window. */
-  private orbRevealedByUser = false;
+  /**
+   * Manual override set by the global toggle shortcut:
+   * - `'show'`: keep the orb visible even while the main window is on desktop.
+   * - `'hide'`: keep the orb hidden even while the main window is off desktop.
+   * Resets to `null` whenever the main window transitions between on/off desktop
+   * so automatic visibility resumes cleanly.
+   */
+  private orbManualOverride: 'show' | 'hide' | null = null;
+  /** Last observed main-window visibility, used to detect real desktop transitions. */
+  private lastMainWindowShown = false;
   private panel: BrowserWindow | null = null;
+  private panelPrewarmTimer: ReturnType<typeof setTimeout> | undefined;
   private panelVisible = false;
   private panelShowRevision: number | null = null;
   private panelOpenRevision = 0;
@@ -392,6 +402,7 @@ export class DesktopCompanionManager {
     screen.on('display-removed', this.reposition);
     screen.on('display-metrics-changed', this.reposition);
     this.shortcutUnavailable = this.authGateBlocked ? false : !this.registerShortcut(this.preferences.shortcut);
+    this.lastMainWindowShown = this.isMainWindowShown();
     this.scheduleSnoozeWake();
     this.applyActivity();
   }
@@ -493,9 +504,9 @@ export class DesktopCompanionManager {
     const previousOrbSize = this.orbSize();
     const previous = this.preferences;
     this.preferences = next;
-    // Disabling the companion drops the shortcut's reveal: the orb only yields
-    // to the main window again once the companion is on.
-    if (!next.enabled) this.orbRevealedByUser = false;
+    // Disabling the companion drops any manual shortcut override so automatic
+    // visibility takes over cleanly once re-enabled.
+    if (!next.enabled) this.orbManualOverride = null;
     this.resizeOrb(previousOrbSize);
     if (!next.enabled) this.languageTools.reset();
     this.options.store.set(DesktopCompanionStoreKey.Preferences, next);
@@ -526,31 +537,36 @@ export class DesktopCompanionManager {
   }
 
   /**
-   * The global shortcut shows or hides the floating orb itself, playing its
-   * tear-in / tear-out transition. The orb normally hides while the Fairy main
-   * window is on screen, so a shortcut reveal outranks that rule until the orb
-   * is hidden again (by the shortcut, by disabling the companion, or by
-   * snoozing it).
+   * The global shortcut toggles the floating orb itself (tear-in / tear-out):
+   * - When the orb is visible (or pending reveal), hide it and keep it hidden
+   *   until toggled back or until the main window transitions on/off desktop.
+   * - When the orb is hidden (or mid tear-out), show it and keep it shown until
+   *   toggled off or until the main window transitions on/off desktop.
    */
   toggleOrbFromShortcut(): void {
     if (this.disposing || this.capturing) return;
     if (!this.isPresent() || this.snooze) return;
-    if (this.isOrbOnScreen()) {
-      this.orbRevealedByUser = false;
+    if (this.isOrbActiveForToggle()) {
+      this.orbManualOverride = 'hide';
+      this.hidePanel();
+      this.stage.clear();
+      this.results.hide();
       this.hideOrb();
       return;
     }
-    this.orbRevealedByUser = true;
+    this.orbManualOverride = 'show';
     this.applyActivity();
   }
 
-  /** Whether the floating orb window is currently on a desktop. */
-  private isOrbOnScreen(): boolean {
+  /**
+   * Whether the next shortcut press should hide the orb rather than reveal it.
+   * Includes a freshly created orb that is still loading after a manual reveal
+   * so a quick double-press cancels it cleanly.
+   */
+  private isOrbActiveForToggle(): boolean {
     const orb = this.orb;
-    if (!orb || orb.isDestroyed()) return false;
-    // A tear-out is already on its way out: treat it as hidden.
-    if (this.orbHideTimer !== undefined) return false;
-    return orb.isVisible();
+    if (!orb || orb.isDestroyed() || this.orbHideTimer !== undefined) return false;
+    return orb.isVisible() || this.orbManualOverride === 'show';
   }
 
   togglePanel(source: AnalyticsSource = AnalyticsSource.Tray): void {
@@ -586,9 +602,10 @@ export class DesktopCompanionManager {
     this.panelShowRevision = null;
     this.panelLoginVisible = false;
     this.results.resetForAccountChange();
+    this.cancelPanelPrewarm();
     this.panel?.destroy();
     this.panel = null;
-    this.orbRevealedByUser = false;
+    this.orbManualOverride = null;
     this.hideOrb();
     this.stage.resetForAccountChange();
     // Only an explicitly requested guest sign-in may keep its unanswered selection card.
@@ -640,8 +657,8 @@ export class DesktopCompanionManager {
     this.analytics.report({ action: AnalyticsAction.Action, source: AnalyticsSource.ContextMenu,
       interactionType: Interaction.Pause, snoozeMode: mode });
     this.stage.clear();
-    // Snoozing hides the companion: a shortcut reveal does not survive it.
-    this.orbRevealedByUser = false;
+    // Snoozing hides the companion: any manual shortcut override does not survive it.
+    this.orbManualOverride = null;
     this.scheduleSnoozeWake();
     this.applyActivity();
     this.publish();
@@ -660,6 +677,7 @@ export class DesktopCompanionManager {
     this.disposing = true;
     clearTimeout(this.orbHideTimer);
     this.orbHideTimer = undefined;
+    this.cancelPanelPrewarm();
     this.screenshot.dispose();
     this.permissionGuide.dispose();
     this.flushDraft();
@@ -710,28 +728,38 @@ export class DesktopCompanionManager {
     return !this.authGateBlocked && this.isTaskReady() && this.preferences.enabled && !this.snooze;
   }
 
-  /** Whether the main Fairy window is currently on a desktop. */
+  /** Whether the main Fairy window is currently visible, unminimized, and focused (or one of its child windows is focused). */
   private isMainWindowShown(): boolean {
     const shown = this.options.isMainWindowShown?.();
     if (typeof shown === 'boolean') return shown;
     const main = this.options.getMainWindow();
     if (!main || main.isDestroyed()) return false;
     const minimized = typeof main.isMinimized === 'function' ? main.isMinimized() : false;
-    return main.isVisible() && !minimized;
+    if (!main.isVisible() || minimized) return false;
+    if (typeof main.isFocused === 'function' && main.isFocused()) return true;
+    if (typeof main.getChildWindows === 'function') {
+      return main.getChildWindows().some(child => !child.isDestroyed() && child.isFocused());
+    }
+    return false;
   }
 
   /**
-   * Whether the main window currently suppresses the floating orb. A shortcut
-   * that revealed the orb outranks that rule until the orb is hidden again.
+   * Whether the floating orb should currently be visible, combining the automatic
+   * main-window rule (hidden while main window is on desktop, shown otherwise)
+   * with the manual shortcut override for the current window state.
    */
-  private orbYieldsToMainWindow(): boolean {
-    return !this.orbRevealedByUser && this.isMainWindowShown();
+  private shouldShowOrb(mainWindowShown = this.isMainWindowShown()): boolean {
+    if (!this.isPresent()) return false;
+    if (this.orbManualOverride === 'show') return true;
+    if (this.orbManualOverride === 'hide') return false;
+    return !mainWindowShown;
   }
 
   /**
    * Reconcile orb visibility after a main-window lifecycle change (show,
-   * hide, minimize, restore, close). The orb hides while the main window is
-   * presented and returns once it is not.
+   * hide, minimize, restore, focus, close). A real transition clears any manual
+   * shortcut override so the orb hides when the main window returns to the
+   * desktop and reappears automatically when it leaves.
    */
   refreshMainWindowVisibility(): void {
     if (this.disposing) return;
@@ -742,11 +770,13 @@ export class DesktopCompanionManager {
   private applyActivity(): void {
     if (this.disposing || this.capturing) return;
     const present = this.isPresent();
-    // The orb yields to the main Fairy window: it stays hidden while that
-    // window is on a desktop and only remains when it is hidden/minimized/closed.
-    // A shortcut that revealed it wins over that rule until the orb is hidden
-    // again.
-    if (present && !this.orbYieldsToMainWindow()) this.showOrb();
+    const mainWindowShown = this.isMainWindowShown();
+    if (mainWindowShown !== this.lastMainWindowShown) {
+      this.lastMainWindowShown = mainWindowShown;
+      this.orbManualOverride = null;
+    }
+    const orbVisible = this.shouldShowOrb(mainWindowShown);
+    if (orbVisible) this.showOrb();
     else this.hideOrb();
     this.selection.sync();
     if (present || this.selection.capability === CompanionCapability.Ready) this.foreground.start();
@@ -760,11 +790,12 @@ export class DesktopCompanionManager {
       if (this.stage.stage.kind === DesktopCompanionStageKind.Drop) this.stage.clear();
     }
     if (!present || this.snooze) { this.stage.clear(); this.results.hide(); }
-    if (this.isMainWindowShown()) {
+    if (mainWindowShown && !orbVisible) {
       // Nothing anchored to a hidden orb should stay on screen with the main window.
       this.hidePanel();
       this.stage.clear();
     }
+    this.schedulePanelPrewarm();
   }
 
   private scheduleSnoozeWake(): void {
@@ -849,9 +880,16 @@ export class DesktopCompanionManager {
       clearTimeout(this.orbHideTimer);
       this.orbHideTimer = undefined;
       if (this.orb && !this.orb.isDestroyed()) {
-        this.orb.webContents.send(DesktopCompanionIpc.OrbTransition, DesktopCompanionOrbTransition.TearIn);
+        if (!this.orb.isVisible() && !this.orb.webContents.isLoadingMainFrame()) {
+          this.orb.showInactive();
+        }
+        if (!this.orb.webContents.isDestroyed()) {
+          this.orb.webContents.send(DesktopCompanionIpc.OrbTransition, DesktopCompanionOrbTransition.TearIn);
+        }
+        return;
       }
-      return;
+      this.orb = null;
+      this.activeOrbDisplayId = undefined;
     }
     if (!this.orb || this.orb.isDestroyed()) {
       const display = this.resolveOrbDisplay();
@@ -871,7 +909,13 @@ export class DesktopCompanionManager {
         }
       });
       onCompanionWindowReadyToShow(win, () => {
-        if (this.disposing || win.isDestroyed() || !this.isPresent() || this.orbYieldsToMainWindow()) return;
+        if (
+          this.disposing
+          || win.isDestroyed()
+          || this.orb !== win
+          || this.orbHideTimer !== undefined
+          || !this.shouldShowOrb()
+        ) return;
         if (process.platform === 'win32') {
           const target = this.orbBounds();
           const actual = win.getBounds();
@@ -890,7 +934,7 @@ export class DesktopCompanionManager {
       });
       this.orb = win;
     } else if (!this.orb.webContents.isLoadingMainFrame() && !this.orb.isVisible()) {
-      if (this.orbYieldsToMainWindow()) return;
+      if (!this.shouldShowOrb()) return;
       this.orb.showInactive();
       this.orb.webContents.send(DesktopCompanionIpc.OrbTransition, DesktopCompanionOrbTransition.TearIn);
       this.analytics.report({ action: AnalyticsAction.Action, source: AnalyticsSource.System,
@@ -901,14 +945,28 @@ export class DesktopCompanionManager {
   private hideOrb(): void {
     const orb = this.orb;
     if (!orb || orb.isDestroyed()) {
+      clearTimeout(this.orbHideTimer);
+      this.orbHideTimer = undefined;
       this.orb = null;
       this.activeOrbDisplayId = undefined;
+      return;
+    }
+    // If the orb window was never shown (e.g. still loading before ready-to-show),
+    // destroy it immediately so no invisible window lingers or misses showInactive().
+    if (!orb.isVisible()) {
+      clearTimeout(this.orbHideTimer);
+      this.orbHideTimer = undefined;
+      if (this.orb === orb) {
+        this.orb = null;
+        this.activeOrbDisplayId = undefined;
+      }
+      orb.destroy();
       return;
     }
     if (this.orbHideTimer !== undefined) return;
     // Tear the orb apart before it leaves the desktop; destroying it at once
     // would make the hide a hard cut.
-    if (!orb.webContents.isDestroyed() && orb.isVisible()) {
+    if (!orb.webContents.isDestroyed()) {
       orb.webContents.send(DesktopCompanionIpc.OrbTransition, DesktopCompanionOrbTransition.TearOut);
     }
     const destroy = () => {
@@ -988,6 +1046,55 @@ export class DesktopCompanionManager {
 
   // ── Panel ─────────────────────────────────────────────────
 
+  private cancelPanelPrewarm(): void {
+    clearTimeout(this.panelPrewarmTimer);
+    this.panelPrewarmTimer = undefined;
+  }
+
+  /**
+   * Pre-create the hidden composer window shortly after the companion becomes
+   * active so the first right-click avoids spawning a renderer and loading the
+   * composer bundle on demand.
+   */
+  private schedulePanelPrewarm(): void {
+    if (this.disposing || !this.isPresent() || (this.panel && !this.panel.isDestroyed())) {
+      this.cancelPanelPrewarm();
+      return;
+    }
+    if (this.panelPrewarmTimer !== undefined) return;
+    this.panelPrewarmTimer = setTimeout(() => {
+      this.panelPrewarmTimer = undefined;
+      if (this.disposing || this.capturing || !this.isPresent()) return;
+      if (this.panel && !this.panel.isDestroyed()) return;
+      this.ensurePanelWindow();
+    }, PANEL_PREWARM_DELAY_MS);
+    this.panelPrewarmTimer.unref?.();
+  }
+
+  private ensurePanelWindow(): BrowserWindow {
+    if (this.panel && !this.panel.isDestroyed()) return this.panel;
+    this.cancelPanelPrewarm();
+    this.panelLoginVisible = false;
+    const win = this.createWindow(DesktopCompanionSurface.Panel, true, this.panelLayout().bounds);
+    // The orb's menu takes key focus on macOS, where a native menu would not; it hands focus back.
+    dismissCompanionPanelOnBlur(win, () => this.hidePanel(), () => !this.contextMenu.isOpen);
+    win.on('close', event => {
+      if (this.disposing) return;
+      event.preventDefault();
+      this.hidePanel();
+    });
+    // A native hide notification can arrive after a rapid reopen.
+    win.on('hide', () => { if (!win.isVisible() && this.panelShowRevision === null) this.hidePanel(); });
+    win.on('closed', () => {
+      if (this.panel !== win) return;
+      this.panel = null;
+      this.panelLoginVisible = false;
+      this.panelShowRevision = null;
+    });
+    this.panel = win;
+    return win;
+  }
+
   private showPanel(source: AnalyticsSource = AnalyticsSource.System): void {
     if (this.authGateBlocked) return;
     if (!this.isTaskReady()) {
@@ -1005,26 +1112,7 @@ export class DesktopCompanionManager {
       // Without the orb, the panel opens on the display in use and stays there while it is open.
       this.panelWorkArea = this.orbBounds() ? null : screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
     }
-    if (!this.panel || this.panel.isDestroyed()) {
-      this.panelLoginVisible = false;
-      const win = this.createWindow(DesktopCompanionSurface.Panel, true, this.panelLayout().bounds);
-      // The orb's menu takes key focus on macOS, where a native menu would not; it hands focus back.
-      dismissCompanionPanelOnBlur(win, () => this.hidePanel(), () => !this.contextMenu.isOpen);
-      win.on('close', event => {
-        if (this.disposing) return;
-        event.preventDefault();
-        this.hidePanel();
-      });
-      // A native hide notification can arrive after a rapid reopen.
-      win.on('hide', () => { if (!win.isVisible() && this.panelShowRevision === null) this.hidePanel(); });
-      win.on('closed', () => {
-        if (this.panel !== win) return;
-        this.panel = null;
-        this.panelLoginVisible = false;
-        this.panelShowRevision = null;
-      });
-      this.panel = win;
-    }
+    const panel = this.ensurePanelWindow();
     if (opening) {
       this.panelOpenRevision = this.revision + 1;
       this.panelShowRevision = this.panelOpenRevision;
@@ -1032,11 +1120,11 @@ export class DesktopCompanionManager {
     this.panelVisible = true;
     this.refreshContextSnapshot(true);
     // Clicks go through the empty room above the card only while the pointer is there.
-    this.panel.setIgnoreMouseEvents(false);
+    panel.setIgnoreMouseEvents(false);
     this.positionPanel();
     // The renderer prepares each opening before showing the window. Showing here
     // would expose the previous frame before the new fade-in starts.
-    if (this.panel.isVisible()) this.panel.focus();
+    if (panel.isVisible()) panel.focus();
     this.publish();
   }
 

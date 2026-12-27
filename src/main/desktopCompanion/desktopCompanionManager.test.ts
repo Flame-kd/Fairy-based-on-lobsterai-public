@@ -408,16 +408,58 @@ describe('gateway readiness', () => {
     expect(orb().isVisible()).toBe(true);
 
     main.show();
+    main.focus();
     manager.refreshMainWindowVisibility();
     await flushOrbTearOut();
     expect(orb().destroyed).toBe(true);
 
-    main.hide();
+    main.blur();
     manager.refreshMainWindowVisibility();
     expect(mocks.windows).toHaveLength(3);
-    const restoredOrb = mocks.windows[2];
+    const blurredOrb = mocks.windows[2];
+    blurredOrb.emit('ready-to-show');
+    expect(blurredOrb.isVisible()).toBe(true);
+
+    main.focus();
+    manager.refreshMainWindowVisibility();
+    await flushOrbTearOut();
+    expect(blurredOrb.destroyed).toBe(true);
+
+    main.hide();
+    manager.refreshMainWindowVisibility();
+    expect(mocks.windows).toHaveLength(4);
+    const restoredOrb = mocks.windows[3];
     restoredOrb.emit('ready-to-show');
     expect(restoredOrb.isVisible()).toBe(true);
+  });
+
+  test('keeps the orb hidden while a child window of the focused main window takes focus', async () => {
+    values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
+    create();
+    const firstOrb = orb();
+    firstOrb.emit('ready-to-show');
+    const child = new BrowserWindow();
+    child.focus();
+    vi.spyOn(main, 'getChildWindows').mockReturnValue([child]);
+
+    main.show();
+    main.focus();
+    manager.refreshMainWindowVisibility();
+    await flushOrbTearOut();
+    expect(firstOrb.destroyed).toBe(true);
+
+    // Moving focus from main to its own child keeps the orb hidden.
+    main.blur();
+    manager.refreshMainWindowVisibility();
+    expect(mocks.windows).toHaveLength(3);
+    expect(firstOrb.destroyed).toBe(true);
+
+    // Losing focus on the child as well reveals the orb automatically.
+    child.blur();
+    manager.refreshMainWindowVisibility();
+    const shown = mocks.windows.at(-1)!;
+    shown.emit('ready-to-show');
+    expect(shown.isVisible()).toBe(true);
   });
 
   test('tears the orb out before destroying it and cancels a pending hide when shown again', () => {
@@ -427,6 +469,7 @@ describe('gateway readiness', () => {
     firstOrb.emit('ready-to-show');
 
     main.show();
+    main.focus();
     manager.refreshMainWindowVisibility();
     expect(firstOrb.webContents.send).toHaveBeenCalledWith(
       DesktopCompanionIpc.OrbTransition,
@@ -450,6 +493,7 @@ describe('gateway readiness', () => {
     values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
     create();
     main.show();
+    main.focus();
     manager.refreshMainWindowVisibility();
     await flushOrbTearOut();
     expect(mocks.windows[1].destroyed).toBe(true);
@@ -1181,6 +1225,7 @@ describe('desktop companion lifecycle', () => {
     const firstOrb = orb();
     firstOrb.emit('ready-to-show');
     main.show();
+    main.focus();
     manager.refreshMainWindowVisibility();
     await flushOrbTearOut();
     expect(firstOrb.destroyed).toBe(true);
@@ -1199,6 +1244,174 @@ describe('desktop companion lifecycle', () => {
     );
     await flushOrbTearOut();
     expect(revealed.destroyed).toBe(true);
+  });
+
+  test('shortcut overrides stay in effect until the main window transitions on or off the desktop', async () => {
+    values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
+    create();
+    const toggle = vi.mocked(globalShortcut.register).mock.calls[0][1];
+    const firstOrb = orb();
+    firstOrb.emit('ready-to-show');
+    expect(firstOrb.isVisible()).toBe(true);
+
+    // Dismissing the orb while the main window is off desktop persists across refreshes.
+    toggle();
+    await flushOrbTearOut();
+    expect(firstOrb.destroyed).toBe(true);
+    manager.refreshMainWindowVisibility();
+    expect(mocks.windows).toHaveLength(2);
+
+    // Focusing the main window and blurring it again restores auto-show.
+    main.show();
+    main.focus();
+    manager.refreshMainWindowVisibility();
+    main.blur();
+    manager.refreshMainWindowVisibility();
+    const autoShown = mocks.windows.at(-1)!;
+    autoShown.emit('ready-to-show');
+    expect(autoShown.isVisible()).toBe(true);
+
+    // Revealing the orb while the main window is focused keeps its panel alive on refresh,
+    // then auto-hides again once the main window blurs and regains focus.
+    main.focus();
+    manager.refreshMainWindowVisibility();
+    await flushOrbTearOut();
+    expect(autoShown.destroyed).toBe(true);
+
+    toggle();
+    const revealed = mocks.windows.at(-1)!;
+    revealed.emit('ready-to-show');
+    expect(revealed.isVisible()).toBe(true);
+    manager.togglePanel(AnalyticsSource.Orb);
+    expect(manager.getState().panelVisible).toBe(true);
+    manager.refreshMainWindowVisibility();
+    expect(manager.getState().panelVisible).toBe(true);
+
+    main.blur();
+    manager.refreshMainWindowVisibility();
+    main.focus();
+    manager.refreshMainWindowVisibility();
+    await flushOrbTearOut();
+    expect(revealed.destroyed).toBe(true);
+    expect(manager.getState().panelVisible).toBe(false);
+  });
+
+  test('cancels a shortcut-revealed orb immediately when toggled again before ready-to-show', () => {
+    values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
+    create();
+    const toggle = vi.mocked(globalShortcut.register).mock.calls[0][1];
+    main.show();
+    main.focus();
+    manager.refreshMainWindowVisibility();
+    expect(orb().destroyed).toBe(true);
+
+    toggle();
+    const pendingOrb = mocks.windows.at(-1)!;
+    expect(pendingOrb.isVisible()).toBe(false);
+    toggle();
+    expect(pendingOrb.destroyed).toBe(true);
+    pendingOrb.emit('ready-to-show');
+    expect(pendingOrb.isVisible()).toBe(false);
+  });
+
+  test('prewarms a hidden composer panel in the background and reuses it on first open', () => {
+    vi.useFakeTimers();
+    const queryActiveFile = vi.fn(async () => null);
+    contextInspector = new CompanionContextInspector({
+      readClipboard: () => ({ kind: 'empty' }),
+      queryActiveFile,
+      statPath: () => null,
+    });
+    values.set(DesktopCompanionStoreKey.Preferences, { enabled: true, contextHints: true });
+    create();
+    foreground.emit('change', 'com.microsoft.Excel');
+    expect(mocks.windows.filter(win => win.surface === DesktopCompanionSurface.Panel)).toHaveLength(0);
+
+    vi.advanceTimersByTime(1_499);
+    expect(mocks.windows.filter(win => win.surface === DesktopCompanionSurface.Panel)).toHaveLength(0);
+
+    vi.advanceTimersByTime(1);
+    const panels = mocks.windows.filter(win => win.surface === DesktopCompanionSurface.Panel);
+    expect(panels).toHaveLength(1);
+    const prewarmed = panels[0];
+    expect(prewarmed.isVisible()).toBe(false);
+    expect(manager.getState().panelVisible).toBe(false);
+    expect(queryActiveFile).not.toHaveBeenCalled();
+    expect(reportAnalytics.mock.calls.map(([event]) => event).filter(
+      event => event.action === AnalyticsAction.Action
+        && event.interactionType === Interaction.Open
+        && event.surface === DesktopCompanionSurface.Panel,
+    )).toHaveLength(0);
+
+    manager.togglePanel(AnalyticsSource.Orb);
+    expect(mocks.windows.filter(win => win.surface === DesktopCompanionSurface.Panel)).toEqual([prewarmed]);
+    expect(manager.getState().panelVisible).toBe(true);
+    expect(queryActiveFile).toHaveBeenCalledTimes(1);
+  });
+
+  test('cancels pending panel prewarm when disabled, snoozed, auth-gated, opened early, or disposed', () => {
+    vi.useFakeTimers();
+    values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
+
+    // Disabled before the timer fires.
+    create();
+    manager.setPreferences({ enabled: false });
+    vi.advanceTimersByTime(2_000);
+    expect(mocks.windows.filter(win => win.surface === DesktopCompanionSurface.Panel)).toHaveLength(0);
+    manager.dispose();
+
+    // Snoozed before the timer fires.
+    mocks.windows.length = 0;
+    values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
+    create();
+    manager.snoozeFor(DesktopCompanionSnoozeMode.Quiet);
+    vi.advanceTimersByTime(2_000);
+    expect(mocks.windows.filter(win => win.surface === DesktopCompanionSurface.Panel)).toHaveLength(0);
+    manager.dispose();
+
+    // Auth-gated before the timer fires.
+    mocks.windows.length = 0;
+    values.delete(DesktopCompanionStoreKey.Snooze);
+    create();
+    manager.setAuthGateBlocked(true);
+    vi.advanceTimersByTime(2_000);
+    expect(mocks.windows.filter(win => win.surface === DesktopCompanionSurface.Panel)).toHaveLength(0);
+    manager.dispose();
+
+    // Disposed before the timer fires.
+    mocks.windows.length = 0;
+    create();
+    manager.dispose();
+    vi.advanceTimersByTime(2_000);
+    expect(mocks.windows.filter(win => win.surface === DesktopCompanionSurface.Panel)).toHaveLength(0);
+
+    // Opened early: reuses the single panel window without creating a duplicate later.
+    mocks.windows.length = 0;
+    create();
+    manager.togglePanel(AnalyticsSource.Orb);
+    const opened = mocks.windows.filter(win => win.surface === DesktopCompanionSurface.Panel);
+    expect(opened).toHaveLength(1);
+    vi.advanceTimersByTime(2_000);
+    expect(mocks.windows.filter(win => win.surface === DesktopCompanionSurface.Panel)).toEqual(opened);
+  });
+
+  test('re-prewarms the composer panel after account change destroys the previous one', () => {
+    vi.useFakeTimers();
+    values.set(DesktopCompanionStoreKey.Preferences, { enabled: true });
+    create();
+    vi.advanceTimersByTime(1_500);
+    const firstPanel = mocks.windows.find(win => win.surface === DesktopCompanionSurface.Panel)!;
+    expect(firstPanel.destroyed).toBe(false);
+
+    manager.resetForAccountChange();
+    expect(firstPanel.destroyed).toBe(true);
+    expect(mocks.windows.filter(win => win.surface === DesktopCompanionSurface.Panel && !win.destroyed)).toHaveLength(0);
+
+    vi.advanceTimersByTime(1_500);
+    const nextPanels = mocks.windows.filter(win => win.surface === DesktopCompanionSurface.Panel && !win.destroyed);
+    expect(nextPanels).toHaveLength(1);
+    expect(nextPanels[0]).not.toBe(firstPanel);
+    expect(nextPanels[0].isVisible()).toBe(false);
   });
 
   test('a stored custom shortcut is registered instead of the default', () => {

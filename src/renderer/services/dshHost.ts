@@ -32,6 +32,7 @@ import {
 import type { Model } from '../store/slices/modelSlice';
 
 export const DSH_PERMISSION_PRESET_CHANGED_EVENT = 'dsh:permissionPresetChanged';
+export const DSH_CUSTOM_SCOPE_CHANGED_EVENT = 'dsh:customScopeChanged';
 export const DSH_PLUGINS_CHANGED_EVENT = 'dsh:pluginsChanged';
 export const DSH_PLUGIN_ORDER_CHANGED_EVENT = 'dsh:pluginOrderChanged';
 export const DSH_OPEN_EMBEDDED_PLUGIN_EVENT = 'dsh:openEmbeddedPlugin';
@@ -216,6 +217,15 @@ export function dispatchOpenEmbeddedPlugin(target: DshEmbeddedPluginTarget): voi
     return;
   }
   window.dispatchEvent(new CustomEvent(DSH_OPEN_EMBEDDED_PLUGIN_EVENT, { detail: target }));
+}
+
+function dispatchCustomScopeChanged(sessionId?: string): void {
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') {
+    return;
+  }
+  window.dispatchEvent(new CustomEvent(DSH_CUSTOM_SCOPE_CHANGED_EVENT, {
+    detail: sessionId ? { sessionId } : {},
+  }));
 }
 
 export interface DshPermissionPresetChangedDetail {
@@ -832,11 +842,19 @@ export const dshHostService = {
   },
 
   async getCustomScopeRoots(sessionId?: string): Promise<string[]> {
+    const res = await this.getCustomScopeRootsWithMeta(sessionId);
+    return res.roots;
+  },
+
+  async getCustomScopeRootsWithMeta(sessionId?: string): Promise<{ roots: string[]; hasOverride: boolean }> {
     try {
       const res = await window.electron.dshHost.getCustomScopeRoots(sessionId);
-      return res?.ok && Array.isArray(res.roots) ? res.roots : [];
+      return {
+        roots: res?.ok && Array.isArray(res.roots) ? res.roots : [],
+        hasOverride: res?.ok === true && res.hasOverride === true,
+      };
     } catch {
-      return [];
+      return { roots: [], hasOverride: false };
     }
   },
 
@@ -846,6 +864,9 @@ export const dshHostService = {
   ): Promise<{ ok: boolean; roots: string[]; error?: string }> {
     try {
       const res = await window.electron.dshHost.setCustomScopeRoots(roots, sessionId);
+      if (res?.ok === true) {
+        dispatchCustomScopeChanged(sessionId);
+      }
       return {
         ok: res?.ok === true,
         roots: res?.ok && Array.isArray(res.roots) ? res.roots : roots,
@@ -862,7 +883,10 @@ export const dshHostService = {
 
   async clearCustomScopeSessionRoots(sessionId: string): Promise<void> {
     try {
-      await window.electron.dshHost.clearCustomScopeSessionRoots(sessionId);
+      const res = await window.electron.dshHost.clearCustomScopeSessionRoots(sessionId);
+      if (res?.ok !== false) {
+        dispatchCustomScopeChanged(sessionId);
+      }
     } catch {
       // nothing to do
     }
@@ -880,6 +904,9 @@ export const dshHostService = {
   async setPendingSessionScope(scope: DshPendingSessionScope | null): Promise<boolean> {
     try {
       const res = await window.electron.dshHost.setPendingSessionScope(scope);
+      if (res?.ok === true) {
+        dispatchCustomScopeChanged();
+      }
       return res?.ok === true;
     } catch {
       return false;
@@ -917,6 +944,9 @@ export const dshHostService = {
   }> {
     try {
       const res = await window.electron.dshHost.setCustomScopeCapabilities(capabilities, sessionId);
+      if (res?.ok === true) {
+        dispatchCustomScopeChanged(sessionId);
+      }
       return {
         ok: res?.ok === true,
         capabilities: normalizeDshCustomScopeCapabilities(res?.capabilities),
@@ -941,6 +971,9 @@ export const dshHostService = {
   }> {
     try {
       const res = await window.electron.dshHost.clearCustomScopeSessionCapabilities(sessionId);
+      if (res?.ok === true) {
+        dispatchCustomScopeChanged(sessionId);
+      }
       return {
         ok: res?.ok === true,
         capabilities: normalizeDshCustomScopeCapabilities(res?.capabilities),

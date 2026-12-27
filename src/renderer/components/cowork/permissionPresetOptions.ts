@@ -1,5 +1,7 @@
 import {
   DEFAULT_DSH_PERMISSION_PRESET,
+  type DshCustomScopeCapabilities,
+  DshCustomScopeTerminalAccess,
   DshPermissionPreset,
 } from '../../../shared/dshEngine/hostConstants';
 
@@ -59,6 +61,28 @@ export function requiresPermissionPresetConfirmation(
     nextPreset === DshPermissionPreset.FullAccess
     && currentPreset !== DshPermissionPreset.FullAccess
   );
+}
+
+export function formatCustomScopeSummary(
+  folderCount: number,
+  capabilities: DshCustomScopeCapabilities,
+  t: (key: string) => string,
+): string {
+  const parts: string[] = [
+    t('coworkCustomScopeFolderCount').replace('{count}', String(Math.max(0, folderCount))),
+  ];
+  if (capabilities.terminal === DshCustomScopeTerminalAccess.Safe) {
+    parts.push(`${t('coworkCustomScopeTerminalLabel')}: ${t('coworkCustomScopeTerminalSafe')}`);
+  } else if (capabilities.terminal === DshCustomScopeTerminalAccess.All) {
+    parts.push(`${t('coworkCustomScopeTerminalLabel')}: ${t('coworkCustomScopeTerminalAll')}`);
+  }
+  if (capabilities.schedules) {
+    parts.push(t('coworkCustomScopeSchedulesLabel'));
+  }
+  if (capabilities.logs) {
+    parts.push(t('coworkCustomScopeLogsLabel'));
+  }
+  return parts.join(' · ');
 }
 
 export const FullAccessRiskItemId = {

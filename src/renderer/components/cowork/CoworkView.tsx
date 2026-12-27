@@ -1,5 +1,9 @@
+import '../common/fairyEye.css';
+import '../common/fairyBackdrop.css';
+
 import { ArrowPathIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline';
 import type { CoworkBrowserAnnotationMessageBatch } from '@shared/cowork/browserAnnotations';
+import type { ModelThinkingLevel } from '@shared/providers/modelThinking';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 
@@ -31,8 +35,6 @@ import {
 import { agentService } from '../../services/agent';
 import { openWorkspaceDirectoryInSystem } from '../../services/artifactWorkspace';
 import { coworkService } from '../../services/cowork';
-import { rememberModelThinkingLevel } from '../../services/modelThinkingLevelMemory';
-import { toOpenClawModelRef } from '../../utils/openclawModelRef';
 import { buildCoworkCapabilitySelection } from '../../services/coworkCapabilitySelection';
 import {
   DEFAULT_DSH_AGENT_PRESET_SETTINGS,
@@ -44,6 +46,7 @@ import {
   loadDshAgentPresetSettings,
 } from '../../services/dshHost';
 import { i18nService } from '../../services/i18n';
+import { rememberModelThinkingLevel } from '../../services/modelThinkingLevelMemory';
 import { quickActionService } from '../../services/quickAction';
 import { RootState, store } from '../../store';
 import {
@@ -52,8 +55,8 @@ import {
   selectSessionNavigationTargetId,
 } from '../../store/selectors/coworkSelectors';
 import { addMessage, setCurrentSession, setDraftCollaborationMode, setDraftKitIds, setDraftSkillIds, setStreaming, updateCurrentSessionModelOverride, updateSessionGoal, updateSessionStatus } from '../../store/slices/coworkSlice';
-import { getModelIdentityKey } from '../../store/slices/modelSlice';
 import { clearActiveKits } from '../../store/slices/kitSlice';
+import { getModelIdentityKey } from '../../store/slices/modelSlice';
 import { clearSelection, selectAction, setActions } from '../../store/slices/quickActionSlice';
 import { clearActiveSkills, setActiveSkillIds } from '../../store/slices/skillSlice';
 import {
@@ -69,16 +72,20 @@ import {
 import type { MediaAttachmentRef } from '../../types/mediaGeneration';
 import { isDefaultAgentId } from '../../utils/agentDisplay';
 import { applyOptimisticGoalCommand } from '../../utils/goalCommand';
+import { toOpenClawModelRef } from '../../utils/openclawModelRef';
 import AgentSettingsPanel from '../agent/AgentSettingsPanel';
 import { ArtifactNewTabContent, ArtifactPanel } from '../artifacts';
 import { ArtifactFileShareProvider } from '../artifacts/ArtifactFileShareController';
 import ImageStudioHost from '../artifacts/imageEditor/ImageStudioHost';
+import FairyBackdrop from '../common/FairyBackdrop';
+import FairyEyeDock from '../common/FairyEyeDock';
 import CreditsResetCampaignFloat from '../CreditsResetCampaignFloat';
 import { DailyCheckInHeaderEntry } from '../DailyCheckInActivity';
 import HomeCreditsBadge from '../HomeCreditsBadge';
 import ComposeIcon from '../icons/ComposeIcon';
 import SidebarToggleIcon from '../icons/SidebarToggleIcon';
 import { ModelAccessPromptKind, ModelAccessPromptModal } from '../ModelSelector';
+import { canConfigureModelThinking } from '../ModelSelector';
 import type { SettingsOpenOptions } from '../Settings';
 import SkinAmbientEffects from '../skin/SkinAmbientEffects';
 import SkinBackdrop, { SkinBackdropVariant } from '../skin/SkinBackdrop';
@@ -88,6 +95,11 @@ import {
 } from '../startupCreditCampaignBridge';
 import { MAC_TRAFFIC_LIGHT_INSET_CLASS } from '../window/windowZoom';
 import {
+  buildSessionModelSelectionPatch,
+  resolveAgentModelSelection,
+  resolveModelThinkingLevel,
+} from './agentModelSelection';
+import {
   ARTIFACT_PANEL_RESIZE_HANDLE_WIDTH,
   ArtifactPanelErrorBoundary,
   COWORK_DETAIL_MIN_WIDTH,
@@ -96,10 +108,6 @@ import {
 } from './artifactPanelChrome';
 import { CoworkUiEvent } from './constants';
 import CoworkPromptInput, { type CoworkPromptInputRef } from './CoworkPromptInput';
-import '../common/fairyEye.css';
-import FairyEyeDock from '../common/FairyEyeDock';
-import FairyBackdrop from '../common/FairyBackdrop';
-import '../common/fairyBackdrop.css';
 import CoworkSessionDetail from './CoworkSessionDetail';
 import {
   buildCoworkStartPlan,
@@ -121,13 +129,6 @@ import { buildCoworkContinuationSystemPrompt } from './skillSystemPrompt';
 import { useHomeArtifactPanel } from './useHomeArtifactPanel';
 import { useHomeStartContext } from './useHomeStartContext';
 import { usePersistAgentModelSelection } from './usePersistAgentModelSelection';
-import {
-  buildSessionModelSelectionPatch,
-  resolveAgentModelSelection,
-  resolveModelThinkingLevel,
-} from './agentModelSelection';
-import { canConfigureModelThinking } from '../ModelSelector';
-import type { ModelThinkingLevel } from '@shared/providers/modelThinking';
 
 export const HOME_HEADLINE_FONT_FAMILY = '"Lobster Home Serif", "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", Georgia, Cambria, "Times New Roman", "Songti SC", "STSong", serif';
 
@@ -1391,6 +1392,7 @@ const CoworkView: React.FC<CoworkViewProps> = ({
                       placeholder={i18nService.t('coworkPlaceholder')}
                       size={homePanel.isArtifactPanelExpanded ? 'compact' : 'large'}
                       workingDirectory={currentAgentWorkingDirectory}
+                      hasCustomWorkingDirectory={Boolean(currentAgent?.workingDirectory?.trim())}
                       onWorkingDirectoryChange={async (dir: string) => {
                         await agentService.updateAgent(currentAgentId, { workingDirectory: dir });
                       }}

@@ -7,7 +7,7 @@
 // 3. `tools/pre-execute` approval policy evaluation combining `commandSafety.ts`,
 //    session `executionMode`, and persistent `allow-always` rules.
 
-import { isAbsolute, relative, resolve } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 
 import {
   DeliveryMode,
@@ -175,7 +175,7 @@ export function isPathWithinRoot(target: string, root: string): boolean {
   if (!isAbsolute(target) || !isAbsolute(root)) return false;
   const rel = relative(resolve(root), resolve(target));
   if (rel === '') return true;
-  if (rel.startsWith('..')) return false;
+  if (rel === '..' || rel.startsWith(`..${sep}`) || rel.startsWith('../') || rel.startsWith('..\\')) return false;
   return !isAbsolute(rel);
 }
 

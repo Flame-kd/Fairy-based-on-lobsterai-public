@@ -17,8 +17,12 @@ describe('withWorkspaceRoot', () => {
     ]);
   });
 
-  test('ignores an empty workspace', () => {
+  test('ignores an empty workspace and deduplicates trailing slashes', () => {
     expect(withWorkspaceRoot(['D:\\notes'], undefined)).toEqual(['D:\\notes']);
     expect(withWorkspaceRoot(['D:\\notes'], '  ')).toEqual(['D:\\notes']);
+    expect(withWorkspaceRoot(['E:\\projects\\alpha\\', 'D:\\notes'], 'E:\\projects\\alpha')).toEqual([
+      'E:\\projects\\alpha\\',
+      'D:\\notes',
+    ]);
   });
 });

@@ -1172,9 +1172,10 @@ export class DshBootstrap {
     return [...this.customScopeRoots];
   }
 
-  /** Normalized folder grants that still exist as real (non-symlink) directories. */
+  /** Normalized folder grants that still exist as real (non-symlink, non-drive-root) directories. */
   private filterExistingRoots(roots: unknown): string[] {
     return normalizeDshCustomScopeRoots(roots).filter((root) => {
+      if (/^[a-zA-Z]:[/\\]?$/.test(root.trim())) return false;
       try {
         const stats = fs.lstatSync(root);
         return stats.isDirectory() && !stats.isSymbolicLink();
@@ -1247,6 +1248,11 @@ export class DshBootstrap {
     return this.getCustomScopeCapabilities();
   }
 
+  hasCustomScopeSessionRootsOverride(sessionId?: string): boolean {
+    const trimmed = typeof sessionId === 'string' ? sessionId.trim() : '';
+    return Boolean(trimmed && Object.prototype.hasOwnProperty.call(this.customScopeSessionRoots, trimmed));
+  }
+
   /**
    * The folder list for a session: its own override when it has one, else the
    * global default. Passing `sessionId` stores the override for that session
@@ -1271,7 +1277,7 @@ export class DshBootstrap {
     if (trimmed) {
       this.customScopeSessionRoots = { ...this.customScopeSessionRoots, [trimmed]: normalized };
       this.kvStorage.set(DSH_CUSTOM_SCOPE_SESSION_ROOTS_KV_KEY, JSON.stringify(this.customScopeSessionRoots));
-      this.hostManager.setSessionCustomScopeRoots(this.customScopeSessionRoots);
+      await this.hostManager.setSessionCustomScopeRoots(this.customScopeSessionRoots);
       return [...normalized];
     }
     this.customScopeRoots = normalized;
@@ -1290,7 +1296,7 @@ export class DshBootstrap {
     delete next[trimmed];
     this.customScopeSessionRoots = next;
     this.kvStorage.set(DSH_CUSTOM_SCOPE_SESSION_ROOTS_KV_KEY, JSON.stringify(next));
-    this.hostManager.setSessionCustomScopeRoots(next);
+    void this.hostManager.setSessionCustomScopeRoots(next);
   }
 
   /** What the home composer staged for the next new session, if anything. */
@@ -1331,12 +1337,13 @@ export class DshBootstrap {
       this.hostManager.setCustomScopeCapabilities(this.customScopeCapabilities, this.customScopeSessionCapabilities);
     }
     if (staged.roots) {
+      const validRoots = this.filterExistingRoots(staged.roots);
       this.customScopeSessionRoots = {
         ...this.customScopeSessionRoots,
-        [trimmed]: [...staged.roots],
+        [trimmed]: validRoots,
       };
       this.kvStorage.set(DSH_CUSTOM_SCOPE_SESSION_ROOTS_KV_KEY, JSON.stringify(this.customScopeSessionRoots));
-      this.hostManager.setSessionCustomScopeRoots(this.customScopeSessionRoots);
+      void this.hostManager.setSessionCustomScopeRoots(this.customScopeSessionRoots);
     }
     this.pendingSessionScope = null;
     this.kvStorage.delete(DSH_PENDING_SESSION_SCOPE_KV_KEY);

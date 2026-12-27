@@ -82,6 +82,9 @@ const AgentWorkingDirectoryField: React.FC<AgentWorkingDirectoryFieldProps> = ({
           anchorRef={buttonRef as React.RefObject<HTMLElement>}
           portal
           placement={placement ?? 'top'}
+          selectedFolder={value}
+          showReset={hasValue}
+          onResetFolder={() => handleFolderSelect('')}
         />
       </div>
     );
@@ -129,6 +132,9 @@ const AgentWorkingDirectoryField: React.FC<AgentWorkingDirectoryFieldProps> = ({
         onSelectFolder={handleFolderSelect}
         anchorRef={buttonRef as React.RefObject<HTMLElement>}
         portal
+        selectedFolder={value}
+        showReset={Boolean(value.trim())}
+        onResetFolder={() => handleFolderSelect('')}
       />
     </div>
   );

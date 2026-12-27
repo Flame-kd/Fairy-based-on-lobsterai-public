@@ -2754,6 +2754,7 @@ interface IElectronAPI {
     getCustomScopeRoots: (sessionId?: string) => Promise<{
       ok: boolean;
       roots: string[];
+      hasOverride?: boolean;
       error?: string;
     }>;
     setCustomScopeRoots: (roots: string[], sessionId?: string) => Promise<{

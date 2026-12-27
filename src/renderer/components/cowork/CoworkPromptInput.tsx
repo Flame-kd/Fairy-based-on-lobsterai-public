@@ -491,6 +491,7 @@ interface CoworkPromptInputProps {
   submitDisabled?: boolean;
   size?: 'normal' | 'large' | 'compact';
   workingDirectory?: string;
+  hasCustomWorkingDirectory?: boolean;
   onWorkingDirectoryChange?: (dir: string) => void;
   showFolderSelector?: boolean;
   showModelSelector?: boolean;
@@ -547,6 +548,7 @@ const CoworkPromptInput = React.forwardRef<CoworkPromptInputRef, CoworkPromptInp
       submitDisabled = false,
       size = 'normal',
       workingDirectory = '',
+      hasCustomWorkingDirectory = false,
       onWorkingDirectoryChange,
       showFolderSelector = false,
       showModelSelector = false,
@@ -3978,6 +3980,9 @@ const CoworkPromptInput = React.forwardRef<CoworkPromptInputRef, CoworkPromptInp
             anchorRef={folderButtonRef as React.RefObject<HTMLElement>}
             portal
             placement="top"
+            selectedFolder={workingDirectory}
+            showReset={Boolean(onWorkingDirectoryChange && hasCustomWorkingDirectory)}
+            onResetFolder={() => handleFolderSelect('')}
           />
           {showFolderRequiredWarning && (
             <div className="absolute bottom-full left-0 z-20 mb-1.5 whitespace-nowrap rounded-md bg-surface-raised px-2 py-1 text-xs text-warning shadow-subtle animate-fade-in-up">
@@ -4323,6 +4328,9 @@ const CoworkPromptInput = React.forwardRef<CoworkPromptInputRef, CoworkPromptInp
                         onClose={() => setShowFolderMenu(false)}
                         onSelectFolder={handleFolderSelect}
                         anchorRef={folderButtonRef as React.RefObject<HTMLElement>}
+                        selectedFolder={workingDirectory}
+                        showReset={Boolean(onWorkingDirectoryChange && workingDirectory)}
+                        onResetFolder={() => handleFolderSelect('')}
                       />
                       {showFolderRequiredWarning && (
                         <div className="absolute left-0 top-full mt-1 px-2 py-1 rounded-md bg-surface-raised text-warning text-xs whitespace-nowrap animate-fade-in-up shadow-subtle z-10">

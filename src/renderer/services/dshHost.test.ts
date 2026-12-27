@@ -6,6 +6,7 @@ import {
   dispatchOpenEmbeddedPlugin,
   DSH_AGENT_PRESET_SETTINGS_CHANGED_EVENT,
   DSH_AGENT_PRESET_SETTINGS_STORAGE_KEY,
+  DSH_CUSTOM_SCOPE_CHANGED_EVENT,
   DSH_OPEN_EMBEDDED_PLUGIN_EVENT,
   DSH_PERMISSION_PRESET_CHANGED_EVENT,
   DSH_PLUGIN_INSTALL_REGISTRY_STORAGE_KEY,
@@ -487,6 +488,47 @@ describe('dshHostService plugin operations', () => {
     expect(storeSet).toHaveBeenCalledWith(DSH_AGENT_PRESET_SETTINGS_STORAGE_KEY, saved);
     expect(dispatched).toEqual([
       { type: DSH_AGENT_PRESET_SETTINGS_CHANGED_EVENT, detail: saved },
+    ]);
+  });
+
+  test('dispatches DSH_CUSTOM_SCOPE_CHANGED_EVENT and returns hasOverride metadata', async () => {
+    const dispatched: Array<{ type: string; detail: unknown }> = [];
+    const getCustomScopeRoots = vi.fn(async () => ({ ok: true, roots: ['/tmp/a'], hasOverride: true }));
+    const setCustomScopeRoots = vi.fn(async () => ({ ok: true, roots: ['/tmp/a'] }));
+    const setPendingSessionScope = vi.fn(async () => ({ ok: true, scope: null }));
+
+    vi.stubGlobal('CustomEvent', class MockCustomEvent {
+      type: string;
+      detail: unknown;
+      constructor(type: string, init?: { detail?: unknown }) {
+        this.type = type;
+        this.detail = init?.detail;
+      }
+    });
+    vi.stubGlobal('window', {
+      electron: {
+        dshHost: {
+          getCustomScopeRoots,
+          setCustomScopeRoots,
+          setPendingSessionScope,
+        },
+      },
+      dispatchEvent: (event: { type: string; detail: unknown }) => {
+        dispatched.push(event);
+        return true;
+      },
+    });
+
+    expect(await dshHostService.getCustomScopeRootsWithMeta('s-1')).toEqual({
+      roots: ['/tmp/a'],
+      hasOverride: true,
+    });
+    await dshHostService.setCustomScopeRoots(['/tmp/a'], 's-1');
+    await dshHostService.setPendingSessionScope(null);
+
+    expect(dispatched).toEqual([
+      { type: DSH_CUSTOM_SCOPE_CHANGED_EVENT, detail: { sessionId: 's-1' } },
+      { type: DSH_CUSTOM_SCOPE_CHANGED_EVENT, detail: {} },
     ]);
   });
 });

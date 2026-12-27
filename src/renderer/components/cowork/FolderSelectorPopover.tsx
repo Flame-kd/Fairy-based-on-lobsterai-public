@@ -1,4 +1,5 @@
-import React, { useCallback,useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowUturnLeftIcon, CheckIcon } from '@heroicons/react/24/outline';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { coworkService } from '../../services/cowork';
@@ -46,10 +47,25 @@ interface FolderSelectorPopoverProps {
   anchorRef: React.RefObject<HTMLElement>;
   portal?: boolean;
   placement?: 'top' | 'bottom';
+  selectedFolder?: string;
+  showReset?: boolean;
+  resetLabel?: string;
+  onResetFolder?: () => void;
 }
 
 const POPOVER_WIDTH = 224; // matches w-56
+const SUBMENU_WIDTH = 256; // matches w-64
 const POPOVER_VIEWPORT_MARGIN = 8;
+
+const normalizeFolderPathForCompare = (value: string): string => {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (/^[a-zA-Z]:[/\\]?$/.test(trimmed)) {
+    return `${trimmed[0].toLowerCase()}:\\`;
+  }
+  const stripped = trimmed.replace(/[/\\]+$/, '');
+  return window.electron?.platform === 'win32' ? stripped.toLowerCase() : stripped;
+};
 
 const FolderSelectorPopover: React.FC<FolderSelectorPopoverProps> = ({
   isOpen,
@@ -58,6 +74,10 @@ const FolderSelectorPopover: React.FC<FolderSelectorPopoverProps> = ({
   anchorRef,
   portal = false,
   placement = 'top',
+  selectedFolder,
+  showReset = false,
+  resetLabel,
+  onResetFolder,
 }) => {
   const [recentFolders, setRecentFolders] = useState<string[]>([]);
   const [showRecentSubmenu, setShowRecentSubmenu] = useState(false);
@@ -145,7 +165,7 @@ const FolderSelectorPopover: React.FC<FolderSelectorPopoverProps> = ({
         submenuCloseTimerRef.current = null;
       }
     }
-  }, [isOpen, portal, updatePortalPosition]);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen || !portal) return;
@@ -196,9 +216,13 @@ const FolderSelectorPopover: React.FC<FolderSelectorPopoverProps> = ({
   useEffect(() => {
     if (showRecentSubmenu && recentFoldersRef.current) {
       const rect = recentFoldersRef.current.getBoundingClientRect();
+      const fitsRight = rect.right + 4 + SUBMENU_WIDTH <= window.innerWidth - POPOVER_VIEWPORT_MARGIN;
+      const left = fitsRight
+        ? rect.right + 4
+        : Math.max(POPOVER_VIEWPORT_MARGIN, rect.left - SUBMENU_WIDTH - 4);
       setSubmenuPosition({
-        top: rect.top,
-        left: rect.right + 4, // 4px gap
+        top: Math.min(rect.top, Math.max(POPOVER_VIEWPORT_MARGIN, window.innerHeight - 320 - POPOVER_VIEWPORT_MARGIN)),
+        left,
       });
     }
   }, [showRecentSubmenu]);
@@ -282,6 +306,9 @@ const FolderSelectorPopover: React.FC<FolderSelectorPopoverProps> = ({
 
   if (!isOpen) return null;
 
+  const normalizedSelectedFolder = selectedFolder ? normalizeFolderPathForCompare(selectedFolder) : '';
+  const hasResetAction = Boolean(showReset && onResetFolder);
+
   const popoverContent = (
     <>
       {/* Main popover */}
@@ -292,6 +319,7 @@ const FolderSelectorPopover: React.FC<FolderSelectorPopoverProps> = ({
       >
         {/* Add Folder option */}
         <button
+          type="button"
           onClick={handleAddFolder}
           className="w-full flex items-center gap-3 px-3 py-2.5 text-sm text-foreground hover:bg-surface-raised transition-colors rounded-t-lg"
         >
@@ -307,7 +335,10 @@ const FolderSelectorPopover: React.FC<FolderSelectorPopoverProps> = ({
           onMouseLeave={handleSubmenuMouseLeave}
         >
           <button
-            className="w-full flex items-center justify-between gap-3 px-3 py-2.5 text-sm text-foreground hover:bg-surface-raised transition-colors rounded-b-lg"
+            type="button"
+            className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 text-sm text-foreground hover:bg-surface-raised transition-colors ${
+              hasResetAction ? '' : 'rounded-b-lg'
+            }`}
           >
             <div className="flex items-center gap-3">
               <ClockIcon className="h-4 w-4 text-secondary" />
@@ -316,6 +347,20 @@ const FolderSelectorPopover: React.FC<FolderSelectorPopoverProps> = ({
             <ChevronRightIcon className="h-3 w-3 text-secondary" />
           </button>
         </div>
+
+        {hasResetAction && (
+          <button
+            type="button"
+            onClick={() => {
+              onResetFolder?.();
+              onClose();
+            }}
+            className="w-full flex items-center gap-3 border-t border-border/70 px-3 py-2.5 text-sm text-secondary hover:bg-surface-raised hover:text-foreground transition-colors rounded-b-lg"
+          >
+            <ArrowUturnLeftIcon className="h-4 w-4 shrink-0" />
+            <span className="truncate">{resetLabel || i18nService.t('resetToDefaultWorkspace')}</span>
+          </button>
+        )}
       </div>
 
       {/* Recent folders submenu - rendered as a portal-like fixed element */}
@@ -336,18 +381,29 @@ const FolderSelectorPopover: React.FC<FolderSelectorPopoverProps> = ({
               {i18nService.t('noRecentFolders')}
             </div>
           ) : (
-            recentFolders.map((folder, index) => (
-              <button
-                key={index}
-                onClick={() => handleSelectRecentFolder(folder)}
-                onMouseEnter={(e) => handleFolderMouseEnter(folder, e)}
-                onMouseLeave={handleFolderMouseLeave}
-                className="w-full flex items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-surface-raised transition-colors text-left first:rounded-t-lg last:rounded-b-lg"
-              >
-                <FolderIcon className="h-4 w-4 flex-shrink-0 text-secondary" />
-                <span className="truncate">{truncatePath(folder)}</span>
-              </button>
-            ))
+            recentFolders.map((folder, index) => {
+              const isSelected = Boolean(
+                normalizedSelectedFolder && normalizeFolderPathForCompare(folder) === normalizedSelectedFolder,
+              );
+              return (
+                <button
+                  key={index}
+                  type="button"
+                  onClick={() => handleSelectRecentFolder(folder)}
+                  onMouseEnter={(e) => handleFolderMouseEnter(folder, e)}
+                  onMouseLeave={handleFolderMouseLeave}
+                  className={`w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors text-left first:rounded-t-lg last:rounded-b-lg ${
+                    isSelected
+                      ? 'bg-surface-raised/80 font-medium text-foreground'
+                      : 'text-foreground hover:bg-surface-raised'
+                  }`}
+                >
+                  <FolderIcon className="h-4 w-4 flex-shrink-0 text-secondary" />
+                  <span className="min-w-0 flex-1 truncate">{truncatePath(folder)}</span>
+                  {isSelected && <CheckIcon className="h-3.5 w-3.5 flex-shrink-0 text-primary" />}
+                </button>
+              );
+            })
           )}
         </div>
       )}

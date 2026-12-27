@@ -126,6 +126,7 @@ export interface DshHostIpcDeps {
     sessionId?: string,
   ) => Promise<{ preset: DshPermissionPreset; defaultPreset: DshPermissionPreset }>;
   getCustomScopeRoots?: (sessionId?: string) => string[];
+  hasCustomScopeSessionRootsOverride?: (sessionId?: string) => boolean;
   setCustomScopeRoots?: (roots: unknown, sessionId?: string) => Promise<string[]>;
   clearCustomScopeSessionRoots?: (sessionId: string) => void;
   getCustomScopeCapabilities?: () => {
@@ -1078,8 +1079,17 @@ export function registerDshHostHandlers(deps: DshHostIpcDeps): void {
 
   ipcMain.handle(DshHostIpc.GetCustomScopeRoots, (_event, payload: { sessionId?: unknown } = {}) => {
     try {
-      const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId : undefined;
-      return { ok: true, roots: deps.getCustomScopeRoots?.(sessionId) ?? [] };
+      const sessionId = typeof payload?.sessionId === 'string' && payload.sessionId.trim()
+        ? payload.sessionId.trim()
+        : undefined;
+      const roots = deps.getCustomScopeRoots?.(sessionId) ?? [];
+      return {
+        ok: true,
+        roots,
+        ...(sessionId
+          ? { hasOverride: deps.hasCustomScopeSessionRootsOverride?.(sessionId) ?? false }
+          : {}),
+      };
     } catch (error) {
       return { ok: false, roots: [], error: error instanceof Error ? error.message : String(error) };
     }

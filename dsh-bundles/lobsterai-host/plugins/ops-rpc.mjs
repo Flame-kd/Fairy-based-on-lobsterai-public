@@ -360,8 +360,15 @@ export function apply(ctx) {
     if (!sessionId || !agent.session) return;
     clearCustomScopeGrants(sessionId);
     if (preset !== CUSTOM_SCOPE_PRESET) return;
-    const override = state.sessionCustomScopeRoots && typeof state.sessionCustomScopeRoots === 'object'
-      ? state.sessionCustomScopeRoots[sessionId]
+    const bound = state.sessionContexts.get(sessionId);
+    const coworkSessionId = typeof bound?.coworkSessionId === 'string' ? bound.coworkSessionId.trim() : '';
+    const sessionMap = state.sessionCustomScopeRoots && typeof state.sessionCustomScopeRoots === 'object'
+      ? state.sessionCustomScopeRoots
+      : null;
+    // `customScopeSessionRoots` is keyed by LobsterAI's `coworkSessionId`; fall back
+    // to the native DSH `sessionId` for direct ops callers/tests.
+    const override = sessionMap
+      ? ((coworkSessionId ? sessionMap[coworkSessionId] : undefined) ?? sessionMap[sessionId])
       : undefined;
     const roots = Array.isArray(override)
       ? override
@@ -384,9 +391,10 @@ export function apply(ctx) {
     if (disposers.length > 0) state.customScopeGrantDisposers.set(sessionId, disposers);
   }
 
-  /** A grantable custom-scope folder: an existing physical directory. */
+  /** A grantable custom-scope folder: an existing physical non-drive-root directory. */
   function isGrantableDirectory(root) {
     if (typeof root !== 'string' || root.length === 0) return false;
+    if (/^[a-zA-Z]:[/\\]?$/.test(root.trim())) return false;
     try {
       const stats = lstatSync(root);
       return stats.isDirectory() && !stats.isSymbolicLink();

@@ -1144,15 +1144,12 @@ export class DshHostManager extends EventEmitter {
    * them locally, and the host needs them too so its sandbox accepts writes to
    * a session's own folders.
    */
-  setSessionCustomScopeRoots(sessionOverrides: Record<string, string[]>): void {
+  async setSessionCustomScopeRoots(sessionOverrides: Record<string, string[]>): Promise<void> {
     this.lastSessionCustomScopeRoots = { ...sessionOverrides };
     if (!this.isReady() && !this.hasLiveHost()) return;
     try {
-      void this.getClient()
-        .callOps(DshOpsAction.SetSessionCustomScopeRoots, { roots: this.lastSessionCustomScopeRoots }, AbortSignal.timeout(5000))
-        .catch((error) => {
-          console.warn('[DshHostManager] Failed to publish session custom scope roots:', error);
-        });
+      await this.getClient()
+        .callOps(DshOpsAction.SetSessionCustomScopeRoots, { roots: this.lastSessionCustomScopeRoots }, AbortSignal.timeout(5000));
     } catch (error) {
       console.warn('[DshHostManager] Failed to publish session custom scope roots:', error);
     }

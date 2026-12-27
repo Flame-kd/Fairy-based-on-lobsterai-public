@@ -2,10 +2,12 @@ import { describe, expect, test } from 'vitest';
 
 import {
   DEFAULT_DSH_PERMISSION_PRESET,
+  DshCustomScopeTerminalAccess,
   DshPermissionPreset,
 } from '../../../shared/dshEngine/hostConstants';
 import { i18nService } from '../../services/i18n';
 import {
+  formatCustomScopeSummary,
   FULL_ACCESS_RISK_ITEMS,
   FullAccessRiskItemId,
   getPermissionPresetOption,
@@ -83,5 +85,32 @@ describe('permissionPresetOptions', () => {
         expect(i18nService.t(item.descKey)).not.toBe(item.descKey);
       }
     }
+  });
+
+  test('formats localized custom-scope summary and verifies new workspace/scope i18n keys', () => {
+    const newKeys = [
+      'coworkCustomScopeWorkspaceBadge',
+      'coworkCustomScopeRestoreWorkspace',
+      'coworkCustomScopeResetSessionDefault',
+      'coworkCustomScopeConfigureAction',
+      'coworkCustomScopeStagedBadge',
+      'coworkCustomScopeSaveFailed',
+      'coworkCustomScopeDriveRootError',
+      'resetToDefaultWorkspace',
+    ];
+    for (const language of ['zh', 'en'] as const) {
+      i18nService.setLanguage(language, { persist: false });
+      for (const key of newKeys) {
+        expect(i18nService.t(key)).not.toBe(key);
+      }
+    }
+    i18nService.setLanguage('zh', { persist: false });
+    expect(
+      formatCustomScopeSummary(
+        2,
+        { terminal: DshCustomScopeTerminalAccess.Safe, schedules: true, logs: false },
+        (key) => i18nService.t(key),
+      ),
+    ).toBe('2 个文件夹 · 终端操作: 只放行普通命令 · 定时任务');
   });
 });

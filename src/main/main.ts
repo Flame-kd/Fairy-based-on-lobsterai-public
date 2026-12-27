@@ -254,12 +254,12 @@ import {
   parseModelThinkingLevel,
   ProviderName,
 } from '../shared/providers';
-import { resolvePresetThinkingConfig } from '../shared/providers/modelThinkingPresets';
 import {
   isManualContextWindowSession,
   selectableContextWindows,
   userContextWindowSelection,
 } from '../shared/providers/modelContextWindow';
+import { resolvePresetThinkingConfig } from '../shared/providers/modelThinkingPresets';
 import { CloudSyncDefaultPolicy, RemoteCommandKind, RemoteInitializationFailure, RemoteIpc, type RemoteOwner, type RemoteSettingsState, RemoteSyncStatus } from '../shared/remote/constants';
 import {
   ShareDeploymentCandidateSource,
@@ -282,7 +282,7 @@ import { type ShellGetBrowserAppsInput, ShellIpc, ShellOpenFailureReason } from 
 import { CoreSkillId } from '../shared/skills/constants';
 import { isUrlOnDomain } from '../shared/url/hostname';
 import { AgentManager } from './agentManager';
-import { APP_NAME, APP_DISPLAY_NAME, APP_USER_MODEL_ID, APP_PROTOCOL_SCHEME, DB_FILENAME } from './appConstants';
+import { APP_DISPLAY_NAME, APP_NAME, APP_PROTOCOL_SCHEME, APP_USER_MODEL_ID, DB_FILENAME } from './appConstants';
 import {
   createLocalFileProtocolResponse,
   getLocalFileProtocolPath,
@@ -4393,6 +4393,39 @@ let mainWindow: BrowserWindow | null = null;
 const dataMigrationRestoreProgressWindow = createRestoreProgressWindowController();
 let desktopNotificationManager: DesktopNotificationManager | null = null;
 let desktopCompanionManager: DesktopCompanionManager | null = null;
+let isMacAppHidden = false;
+let companionBlurTimer: ReturnType<typeof setTimeout> | null = null;
+const clearCompanionBlurTimer = (): void => {
+  if (companionBlurTimer) {
+    clearTimeout(companionBlurTimer);
+    companionBlurTimer = null;
+  }
+};
+const isMainOrChildWindow = (win: BrowserWindow | null | undefined): boolean => {
+  if (!win || !mainWindow || mainWindow.isDestroyed()) return false;
+  return win === mainWindow || mainWindow.getChildWindows().includes(win);
+};
+// The floating orb hides while the main Fairy window is visible and focused
+// (or owns a focused child window), and appears whenever it is unfocused,
+// hidden, minimized, or closed to the tray. Re-check on the next tick too in
+// case the OS updates isMinimized()/isVisible()/isFocused() slightly after
+// emitting the lifecycle event (notably on Windows).
+const syncCompanionVisibility = (): void => {
+  clearCompanionBlurTimer();
+  desktopCompanionManager?.refreshMainWindowVisibility();
+  setImmediate(() => {
+    if (!isQuitting) desktopCompanionManager?.refreshMainWindowVisibility();
+  });
+};
+// Short debounce avoids flickering the orb during brief focus handoffs
+// (native menus, snap overlays, or child modal windows).
+const scheduleCompanionBlurRefresh = (): void => {
+  clearCompanionBlurTimer();
+  companionBlurTimer = setTimeout(() => {
+    companionBlurTimer = null;
+    if (!isQuitting) desktopCompanionManager?.refreshMainWindowVisibility();
+  }, 120);
+};
 let messageSpeechController: MessageSpeechController | null = null;
 let ensureMainWindowForReason: ((reason: string) => BrowserWindow | null) | null = null;
 let isOpenSessionFromNotificationReady = false;
@@ -6047,6 +6080,8 @@ if (!gotTheLock) {
       let cleanupFailed = false;
       try {
         dshBootstrap?.externalSessionSync?.handleCoworkSessionDeleted(sessionId);
+        dshBootstrap?.clearCustomScopeSessionRoots(sessionId);
+        dshBootstrap?.clearCustomScopeSessionCapabilities(sessionId);
         mediaSelectionBySession.delete(sessionId);
         mediaTurnAccountScopeBySession.delete(sessionId);
         skinRuntimeController?.handleSessionDeleted(sessionId);
@@ -10880,21 +10915,34 @@ if (!gotTheLock) {
       return result;
     },
     getCustomScopeRoots: sessionId => {
-      if (sessionId && (!current() || !canViewCoworkSession(sessionId))) throw new Error(t('authAccountChanged'));
+      if (sessionId && (!accountRuntimeReady || !remoteCredentialsAllowed || !canViewCoworkSession(sessionId))) throw new Error(t('authAccountChanged'));
       return getDshBootstrap().getCustomScopeRootsFor(sessionId);
     },
-    setCustomScopeRoots: async (roots, sessionId) => {
-      if (sessionId && (!current() || !canViewCoworkSession(sessionId))) throw new Error(t('authAccountChanged'));
-      if (!accountRuntimeReady || !remoteCredentialsAllowed) throw new Error(t('authAccountChanged'));
-      return getDshBootstrap().setCustomScopeRootsFor(roots, sessionId);
+    hasCustomScopeSessionRootsOverride: sessionId => {
+      if (!sessionId || !accountRuntimeReady || !remoteCredentialsAllowed || !canViewCoworkSession(sessionId)) return false;
+      return getDshBootstrap().hasCustomScopeSessionRootsOverride(sessionId);
     },
-    clearCustomScopeSessionRoots: sessionId => getDshBootstrap().clearCustomScopeSessionRoots(sessionId),
+    setCustomScopeRoots: async (roots, sessionId) => {
+      if (sessionId && (!accountRuntimeReady || !remoteCredentialsAllowed || !canViewCoworkSession(sessionId))) throw new Error(t('authAccountChanged'));
+      if (!accountRuntimeReady || !remoteCredentialsAllowed) throw new Error(t('authAccountChanged'));
+      const current = captureCoworkPermissionAccount();
+      const result = await getDshBootstrap().setCustomScopeRootsFor(roots, sessionId);
+      if (sessionId && (!current() || !canViewCoworkSession(sessionId))) throw new Error(t('authAccountChanged'));
+      return result;
+    },
+    clearCustomScopeSessionRoots: sessionId => {
+      if (sessionId && (!accountRuntimeReady || !remoteCredentialsAllowed || !canViewCoworkSession(sessionId))) throw new Error(t('authAccountChanged'));
+      getDshBootstrap().clearCustomScopeSessionRoots(sessionId);
+    },
     getCustomScopeCapabilities: () => getDshBootstrap().getCustomScopeCapabilities(),
     setCustomScopeCapabilities: (capabilities, sessionId) => {
-      if (sessionId && (!current() || !canViewCoworkSession(sessionId))) throw new Error(t('authAccountChanged'));
+      if (sessionId && (!accountRuntimeReady || !remoteCredentialsAllowed || !canViewCoworkSession(sessionId))) throw new Error(t('authAccountChanged'));
       return getDshBootstrap().setCustomScopeCapabilities(capabilities, sessionId);
     },
-    clearCustomScopeSessionCapabilities: sessionId => getDshBootstrap().clearCustomScopeSessionCapabilities(sessionId),
+    clearCustomScopeSessionCapabilities: sessionId => {
+      if (sessionId && (!accountRuntimeReady || !remoteCredentialsAllowed || !canViewCoworkSession(sessionId))) throw new Error(t('authAccountChanged'));
+      return getDshBootstrap().clearCustomScopeSessionCapabilities(sessionId);
+    },
     getPendingSessionScope: () => getDshBootstrap().getPendingSessionScope(),
     setPendingSessionScope: scope => getDshBootstrap().setPendingSessionScope(scope),
   });
@@ -16197,13 +16245,10 @@ if (!gotTheLock) {
     mainWindow.on('restore', () => agentBrowserHost?.setWindowVisible(true));
     mainWindow.on('hide', () => agentBrowserHost?.setWindowVisible(false));
     mainWindow.on('minimize', () => agentBrowserHost?.setWindowVisible(false));
-
-    // The floating orb hides while the main Fairy window is presented and
-    // returns once it is hidden, minimized, or closed to the tray.
-    mainWindow.on('show', () => desktopCompanionManager?.refreshMainWindowVisibility());
-    mainWindow.on('hide', () => desktopCompanionManager?.refreshMainWindowVisibility());
-    mainWindow.on('restore', () => desktopCompanionManager?.refreshMainWindowVisibility());
-    mainWindow.on('minimize', () => desktopCompanionManager?.refreshMainWindowVisibility());
+    mainWindow.on('show', syncCompanionVisibility);
+    mainWindow.on('hide', syncCompanionVisibility);
+    mainWindow.on('restore', syncCompanionVisibility);
+    mainWindow.on('minimize', syncCompanionVisibility);
 
     // 处理渲染进程崩溃或退出
     mainWindow.webContents.on('render-process-gone', (_event, details) => {
@@ -16273,6 +16318,7 @@ if (!gotTheLock) {
       clearLoadWatchdog();
       clearTimeout(showFallbackTimer);
       clearReadyFallback();
+      clearCompanionBlurTimer();
       windowStatePersist.cleanup();
       authCallbackRouter.markRendererUnavailable();
       isOpenSessionFromNotificationReady = false;
@@ -17118,11 +17164,15 @@ if (!gotTheLock) {
       rendererDirectory: path.join(__dirname, '../dist'),
       devServerUrl: isDev ? DEV_SERVER_URL : undefined,
       getMainWindow: () => mainWindow,
-      // The orb yields to a presented main Fairy window and only appears when
-      // that window is hidden, minimized, or closed to the tray.
+      // The orb hides while the main Fairy window is visible, unminimized, and
+      // focused (or one of its child windows is focused), and appears whenever
+      // the main window is unfocused, hidden, minimized, closed to the tray, or
+      // hidden with Cmd+H on macOS.
       isMainWindowShown: () => {
-        if (!mainWindow || mainWindow.isDestroyed()) return false;
-        return mainWindow.isVisible() && !mainWindow.isMinimized();
+        if (isMacAppHidden || !mainWindow || mainWindow.isDestroyed()) return false;
+        if (!mainWindow.isVisible() || mainWindow.isMinimized()) return false;
+        if (mainWindow.isFocused()) return true;
+        return mainWindow.getChildWindows().some(child => !child.isDestroyed() && child.isFocused());
       },
       onPreferencesChanged: () => updateTrayMenu(() => isQuitting ? null : mainWindow),
       openMain: sessionId => {
@@ -17421,7 +17471,27 @@ if (!gotTheLock) {
     });
 
     // 在 macOS 上，当点击 dock 图标时显示已有窗口或重新创建
+    // Track focus across both the main window and its child windows so moving
+    // focus from a child window (e.g. an auth or quit dialog) to another app
+    // still reveals the orb, and focusing back hides it.
+    app.on('browser-window-focus', (_event, win) => {
+      if (isMainOrChildWindow(win)) syncCompanionVisibility();
+    });
+    app.on('browser-window-blur', (_event, win) => {
+      if (isMainOrChildWindow(win)) scheduleCompanionBlurRefresh();
+    });
+    if (process.platform === 'darwin') {
+      app.on('hide', () => {
+        isMacAppHidden = true;
+        syncCompanionVisibility();
+      });
+      app.on('show', () => {
+        isMacAppHidden = false;
+        syncCompanionVisibility();
+      });
+    }
     app.on('activate', () => {
+      isMacAppHidden = false;
       if (isQuitting || isDataMigrationRestoreInProgress) {
         return;
       }
